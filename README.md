@@ -23,7 +23,7 @@ Finder can create extra metadata when it copies files to FAT or exFAT volumes. T
 
 The extra files are harmless to macOS, but they can create clutter or compatibility problems when an SD card is read by other software or devices. Switch SD Updater copies only regular file data, does not copy extended attributes or resource forks, and removes `.DS_Store` and `._*` metadata from folders touched by an update.
 
-Use **Check SD card for macOS bugs** to scan the entire selected card and remove only those same Finder metadata files. The cleanup creates a reversible backup when it finds files; it does not remove regular, hidden, or Switch system files.
+Use **CCLEAN sd card** to scan the entire selected card and remove only those same Finder metadata files. The cleanup creates a reversible backup when it finds files; it does not remove regular, hidden, or Switch system files.
 
 The updater is additive: it only adds or replaces files that are present in the selected package. Existing unrelated files in `bootloader`, `switch`, `atmosphere`, or any other folder are not deleted.
 
