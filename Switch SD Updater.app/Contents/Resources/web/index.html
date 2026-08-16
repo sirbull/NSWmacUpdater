@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Switch SD Updater</title>
+  <link rel="icon" href="/icon.png">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="hero">
+      <div class="brandBlock">
+        <img class="appLogo" src="/icon.png" alt="">
+        <div>
+          <div class="eyebrow">LOCAL • SAFE • macOS</div>
+          <h1>Switch SD Updater</h1>
+          <p>Update your Nintendo Switch SD card without Finder metadata. Existing files that are not part of an update package are always preserved.</p>
+        </div>
+      </div>
+      <div class="heroActions">
+        <div class="statusPill"><span id="healthDot"></span><span id="healthText">connecting…</span></div>
+        <button class="ghost quitButton" id="quitBtn">Quit app</button>
+      </div>
+    </header>
+
+    <nav class="pageNav" aria-label="Sections">
+      <a href="#updater">Updater</a>
+      <a href="#backups">Backups</a>
+    </nav>
+
+    <div id="updater">
+      <section class="card">
+        <div class="sectionHead">
+          <div><span class="step">1</span><h2>Select your SD card</h2></div>
+          <button class="ghost" id="refreshVolumes">Refresh volumes</button>
+        </div>
+        <div class="grid2">
+          <label><span>Mounted volume</span><select id="sdSelect"></select></label>
+          <div class="sdInfo" id="sdInfo">No SD card selected.</div>
+        </div>
+        <p class="hint">Select the mounted volume itself under <b>/Volumes</b>, not a folder inside it.</p>
+      </section>
+
+      <section class="card">
+        <div class="sectionHead"><div><span class="step">2</span><h2>Choose packages</h2></div></div>
+
+        <div class="package" id="atmosPackage">
+          <div class="packageTitle">
+            <label class="checkrow"><input type="checkbox" id="useAtmos" checked><span><b>Atmosphère</b><small>Choose a GitHub release or a local ZIP</small></span></label>
+            <span class="badge">official repository by default</span>
+          </div>
+          <div class="sourcePicker" role="radiogroup" aria-label="Atmosphère source">
+            <label><input type="radio" name="atmosSource" value="github" checked><span>GitHub URL</span></label>
+            <label><input type="radio" name="atmosSource" value="local"><span>Local ZIP</span></label>
+          </div>
+          <div id="atmosGithubPanel" class="sourcePanel">
+            <div class="repoRow"><input id="atmosRepo" aria-label="Atmosphère GitHub repository URL" value="https://github.com/Atmosphere-NX/Atmosphere"><button id="loadAtmos">Load releases</button></div>
+            <div class="grid2"><label><span>Release</span><select id="atmosRelease"></select></label><label><span>ZIP asset</span><select id="atmosAsset"></select></label></div>
+            <label class="inlineLabel"><span>fusee.bin from this release</span><select id="fuseeTarget"><option value="none">Do not install automatically</option><option value="hekate">bootloader/payloads/fusee.bin</option><option value="root">fusee.bin in the SD root</option></select></label>
+          </div>
+          <div id="atmosLocalPanel" class="sourcePanel" hidden>
+            <div class="dropZone" data-upload-kind="atmosphere"><input id="atmosZipInput" type="file" accept=".zip,application/zip" hidden><div class="dropIcon">ZIP</div><div><b>Drop an Atmosphère ZIP here</b> or <button class="linkButton" data-browse="atmosphere" type="button">choose a file</button></div><small id="atmosUploadStatus">No file selected.</small></div>
+          </div>
+        </div>
+
+        <div class="package" id="hekatePackage">
+          <div class="packageTitle">
+            <label class="checkrow"><input type="checkbox" id="useHekate" checked><span><b>Hekate</b><small>Choose a GitHub release or a local ZIP</small></span></label>
+            <span class="badge">official repository by default</span>
+          </div>
+          <div class="sourcePicker" role="radiogroup" aria-label="Hekate source">
+            <label><input type="radio" name="hekateSource" value="github" checked><span>GitHub URL</span></label>
+            <label><input type="radio" name="hekateSource" value="local"><span>Local ZIP</span></label>
+          </div>
+          <div id="hekateGithubPanel" class="sourcePanel">
+            <div class="repoRow"><input id="hekateRepo" aria-label="Hekate GitHub repository URL" value="https://github.com/CTCaer/hekate"><button id="loadHekate">Load releases</button></div>
+            <div class="grid2"><label><span>Release</span><select id="hekateRelease"></select></label><label><span>ZIP asset</span><select id="hekateAsset"></select></label></div>
+          </div>
+          <div id="hekateLocalPanel" class="sourcePanel" hidden>
+            <div class="dropZone" data-upload-kind="hekate"><input id="hekateZipInput" type="file" accept=".zip,application/zip" hidden><div class="dropIcon">ZIP</div><div><b>Drop a Hekate ZIP here</b> or <button class="linkButton" data-browse="hekate" type="button">choose a file</button></div><small id="hekateUploadStatus">No file selected.</small></div>
+          </div>
+          <label class="checkline"><input type="checkbox" id="replacePayload"><span>Replace <code>payload.bin</code> in the SD root with the Hekate payload from this package</span></label>
+        </div>
+
+        <div class="package" id="sigpatchesPackage">
+          <div class="packageTitle">
+            <label class="checkrow"><input type="checkbox" id="useSigpatches"><span><b>Sigpatches</b><small>Install a local ZIP you already have</small></span></label>
+            <span class="badge">local file only</span>
+          </div>
+          <p class="packageNote">The app only extracts your selected ZIP using its existing SD folder structure. It does not find, download, or provide sigpatches.</p>
+          <div class="dropZone" data-upload-kind="sigpatches"><input id="sigpatchesZipInput" type="file" accept=".zip,application/zip" hidden><div class="dropIcon">ZIP</div><div><b>Drop a sigpatches ZIP here</b> or <button class="linkButton" data-browse="sigpatches" type="button">choose a file</button></div><small id="sigpatchesUploadStatus">No file selected.</small></div>
+        </div>
+
+        <div class="package homebrewPackage" id="homebrewPackage">
+          <div class="packageTitle">
+            <label class="checkrow"><input type="checkbox" id="useHomebrew"><span><b>Homebrew app</b><small>Install from GitHub, a direct URL, or a local file</small></span></label>
+            <span class="badge blueBadge">ZIP or NRO</span>
+          </div>
+          <div class="sourcePicker" role="radiogroup" aria-label="Homebrew source">
+            <label><input type="radio" name="homebrewSource" value="github" checked><span>GitHub URL</span></label>
+            <label><input type="radio" name="homebrewSource" value="direct"><span>Direct URL</span></label>
+            <label><input type="radio" name="homebrewSource" value="local"><span>Local file</span></label>
+          </div>
+          <div id="homebrewGithubPanel" class="sourcePanel">
+            <div class="repoRow"><input id="homebrewRepo" aria-label="Homebrew GitHub repository URL" placeholder="https://github.com/owner/repository"><button id="loadHomebrew">Load releases</button></div>
+            <div class="grid2"><label><span>Release</span><select id="homebrewRelease"></select></label><label><span>ZIP or NRO asset</span><select id="homebrewAsset"></select></label></div>
+          </div>
+          <div id="homebrewDirectPanel" class="sourcePanel" hidden>
+            <label><span>Direct HTTPS URL to a .zip or .nro file</span><input id="homebrewDirectUrl" placeholder="https://example.com/app.nro"></label>
+          </div>
+          <div id="homebrewLocalPanel" class="sourcePanel" hidden>
+            <div class="dropZone" data-upload-kind="homebrew"><input id="homebrewFileInput" type="file" accept=".zip,.nro,application/zip" hidden><div class="dropIcon">APP</div><div><b>Drop a Homebrew ZIP or NRO here</b> or <button class="linkButton" data-browse="homebrew" type="button">choose a file</button></div><small id="homebrewUploadStatus">No file selected.</small></div>
+          </div>
+          <label class="inlineLabel"><span>App folder for NRO files</span><input id="homebrewAppName" placeholder="Derived from the filename"></label>
+          <p class="hint">NRO files are installed to <code>switch/app-name/file.nro</code>. ZIP files keep their own folder structure.</p>
+        </div>
+      </section>
+
+      <section class="card actionCard">
+        <div class="sectionHead"><div><span class="step">3</span><h2>Install</h2></div></div>
+        <div class="safeCopyNotice"><b>Additive updates:</b> only files contained in a selected package are added or replaced. Other files already present in <code>bootloader</code>, <code>switch</code>, or any other folder are not deleted.</div>
+        <button class="primary" id="installBtn">Review and start update</button>
+      </section>
+
+      <section class="card progressCard">
+        <div class="sectionHead"><div><span class="step">4</span><h2>Status</h2></div><span class="jobState idle" id="jobState">Ready</span></div>
+        <div class="progressTrack"><div id="progressBar"></div></div>
+        <div class="progressMeta"><span id="progressText">0%</span><span id="backupText"></span></div>
+        <pre id="logBox">Waiting for an update…</pre>
+      </section>
+    </div>
+
+    <section class="card backupsCard" id="backups">
+      <div class="sectionHead">
+        <div><span class="backupMark">↶</span><div><h2>Backups</h2><p class="sectionSub">Rename, restore, or remove update backups.</p></div></div>
+        <div class="buttonGroup"><button class="ghost" id="openBackups">Open in Finder</button><button class="ghost" id="refreshBackups">Refresh</button></div>
+      </div>
+      <div class="backupFolder" id="backupFolder"></div>
+      <div class="backupList" id="backupList"><div class="emptyState">Loading backups…</div></div>
+    </section>
+
+    <footer>Runs locally on <code>127.0.0.1</code>. Network access is only used for release information or files you explicitly request.</footer>
+  </main>
+
+  <dialog id="backupDialog">
+    <form method="dialog" class="dialogCard">
+      <div class="dialogIcon">↶</div>
+      <h2>Create a backup first?</h2>
+      <p>A backup can restore overwritten files and remove only files introduced by this update. Existing unrelated files are always left untouched.</p>
+      <div class="dialogSummary" id="installSummary"></div>
+      <div class="dialogActions">
+        <button value="cancel" class="ghost">Cancel</button>
+        <button value="without" class="dangerGhost">Install without backup</button>
+        <button value="backup" class="primary compactPrimary">Install with backup</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/app.js"></script>
+</body>
+</html>

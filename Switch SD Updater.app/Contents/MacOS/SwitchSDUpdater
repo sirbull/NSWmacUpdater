@@ -1,0 +1,28 @@
+#!/bin/bash
+set -u
+
+export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+APP_RESOURCES="$(cd "$(dirname "$0")/../Resources" && pwd)"
+LAUNCH_LOG="$HOME/Library/Logs/SwitchSDUpdaterLauncher.log"
+
+for APP_PORT in {8765..8795}; do
+  APP_URL="http://127.0.0.1:${APP_PORT}/"
+  if /usr/bin/curl --silent --fail --max-time 1 "${APP_URL}api/health" 2>/dev/null | /usr/bin/grep --quiet '"app": "Switch SD Updater"'; then
+    /usr/bin/open "$APP_URL"
+    exit 0
+  fi
+done
+
+PACKAGED_SERVER="$APP_RESOURCES/Server/SwitchSDUpdaterServer"
+if [[ -x "$PACKAGED_SERVER" ]]; then
+  mkdir -p "$(dirname "$LAUNCH_LOG")"
+  exec "$PACKAGED_SERVER" >>"$LAUNCH_LOG" 2>&1
+fi
+
+PYTHON_BIN="$(command -v python3 || true)"
+if [[ -z "$PYTHON_BIN" ]]; then
+  /usr/bin/osascript -e 'display alert "The app is incomplete" message "The bundled server is missing. Download Switch SD Updater again and try once more." as critical buttons {"OK"} default button "OK"'
+  exit 1
+fi
+mkdir -p "$(dirname "$LAUNCH_LOG")"
+exec "$PYTHON_BIN" "$APP_RESOURCES/server.py" >>"$LAUNCH_LOG" 2>&1

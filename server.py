@@ -10,6 +10,8 @@ from pathlib import Path, PurePosixPath
 import re
 import shutil
 import stat
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -20,13 +22,15 @@ import webbrowser
 import zipfile
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
-APP_VERSION = "2.0.0"
+APP_VERSION = "1.0"
 HOST = "127.0.0.1"
 PORT = 8765
-APP_DIR = Path(__file__).resolve().parent
+IS_STANDALONE = bool(getattr(sys, "frozen", False))
+APP_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 WEB_DIR = APP_DIR / "web"
 UPLOAD_DIR = Path(tempfile.gettempdir()) / "switch-sd-updater-uploads"
-BACKUP_ROOT = Path.home() / "Documents" / "Switch SD Updater Backups"
+APP_DATA_ROOT = Path.home() / "Library" / "Application Support" / "Switch SD Updater"
+BACKUP_ROOT = APP_DATA_ROOT / "Backups"
 LOG_ROOT = Path.home() / "Library" / "Logs"
 APP_LOG = LOG_ROOT / "SwitchSDUpdaterWeb.log"
 
@@ -46,6 +50,20 @@ def app_log(message: str):
 def json_bytes(obj) -> bytes:
     return json.dumps(obj, ensure_ascii=False).encode("utf-8")
 
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+def remove_uploaded_files():
+    for path in UPLOAD_DIR.iterdir():
+        try:
+            path.unlink()
+        except OSError:
+            pass
+
 def safe_repo(value: str) -> str:
     value = value.strip()
     value = re.sub(r"^https?://github\.com/", "", value, flags=re.I)
@@ -53,10 +71,10 @@ def safe_repo(value: str) -> str:
     value = value.removesuffix(".git").strip("/")
     parts = value.split("/")
     if len(parts) < 2:
-        raise ValueError("Ugyldig GitHub-repository.")
+        raise ValueError("Invalid GitHub repository.")
     owner, repo = parts[0], parts[1]
     if not re.fullmatch(r"[A-Za-z0-9._-]+", owner) or not re.fullmatch(r"[A-Za-z0-9._-]+", repo):
-        raise ValueError("Ugyldig GitHub-repository.")
+        raise ValueError("Invalid GitHub repository.")
     return f"{owner}/{repo}"
 
 def github_releases(repo_input: str):
@@ -71,7 +89,7 @@ def github_releases(repo_input: str):
     with urllib.request.urlopen(req, timeout=20) as r:
         data = json.load(r)
     if not isinstance(data, list):
-        raise RuntimeError(data.get("message", "Uventet svar fra GitHub"))
+        raise RuntimeError(data.get("message", "Unexpected response from GitHub"))
     result = []
     for rel in data:
         assets = []
@@ -126,15 +144,15 @@ def list_volumes():
 def validate_sd_root(raw: str) -> Path:
     p = Path(raw)
     if p.parent != Path("/Volumes"):
-        raise ValueError("Velg roten av et montert volum under /Volumes.")
+        raise ValueError("Select the root of a mounted volume under /Volumes.")
     if not p.exists() or not p.is_dir():
-        raise ValueError("Det valgte volumet finnes ikke.")
+        raise ValueError("The selected volume does not exist.")
     test = p / f".switch_sd_updater_write_test_{os.getpid()}"
     try:
         with test.open("wb") as f:
             f.write(b"ok")
     except Exception as e:
-        raise ValueError(f"Volumet er ikke skrivbart: {e}")
+        raise ValueError(f"The volume is not writable: {e}")
     finally:
         try:
             test.unlink(missing_ok=True)
@@ -149,12 +167,131 @@ def safe_zip_members(zf: zipfile.ZipFile):
         name = info.filename.replace("\\", "/")
         pure = PurePosixPath(name)
         if pure.is_absolute() or ".." in pure.parts:
-            raise ValueError(f"Utrygg filsti i ZIP: {name}")
+            raise ValueError(f"Unsafe path in ZIP archive: {name}")
         unix_mode = (info.external_attr >> 16) & 0o170000
         if unix_mode == stat.S_IFLNK:
-            raise ValueError(f"ZIP inneholder symbolsk lenke: {name}")
+            raise ValueError(f"ZIP archive contains a symbolic link: {name}")
         members.append(info)
     return members
+
+def safe_relative_path(value: str) -> Path:
+    pure = PurePosixPath(value)
+    if pure.is_absolute() or not pure.parts or ".." in pure.parts:
+        raise ValueError("Backup contains an unsafe file path.")
+    return Path(*pure.parts)
+
+def backup_path(backup_id: str) -> Path:
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", backup_id):
+        raise ValueError("Invalid backup ID.")
+    path = BACKUP_ROOT / backup_id
+    if path.parent != BACKUP_ROOT or not path.is_dir():
+        raise ValueError("Backup not found.")
+    return path
+
+def write_backup_metadata(context: dict):
+    metadata_path = context["path"] / "metadata.json"
+    temporary = context["path"] / "metadata.json.tmp"
+    temporary.write_text(json.dumps(context["metadata"], ensure_ascii=False, indent=2), encoding="utf-8")
+    temporary.replace(metadata_path)
+
+def unique_backup_folder(now: dt.datetime) -> Path:
+    base = now.strftime("backup-%d.%m.%Y-%H.%M.%S")
+    candidate = BACKUP_ROOT / base
+    suffix = 2
+    while candidate.exists():
+        candidate = BACKUP_ROOT / f"{base}-{suffix}"
+        suffix += 1
+    return candidate
+
+def create_backup_context(sd: Path, package_labels: list[str], reason="update") -> dict:
+    now = dt.datetime.now()
+    folder = unique_backup_folder(now)
+    folder.mkdir(parents=True)
+    metadata = {
+        "id": folder.name,
+        "name": folder.name,
+        "created": now.isoformat(timespec="seconds"),
+        "sd_name": sd.name,
+        "packages": package_labels,
+        "reason": reason,
+        "status": "in_progress",
+        "items": [],
+    }
+    context = {"path": folder, "metadata": metadata, "tracked": set()}
+    write_backup_metadata(context)
+    return context
+
+def record_before_change(target: Path, sd: Path, context: dict | None):
+    if context is None:
+        return
+    relative = target.relative_to(sd).as_posix()
+    if relative in context["tracked"]:
+        return
+    context["tracked"].add(relative)
+    item = {"path": relative, "action": "create"}
+    if target.exists():
+        if not target.is_file():
+            raise ValueError(f"Cannot replace a folder with a file: {relative}")
+        saved = context["path"] / "files" / safe_relative_path(relative)
+        saved.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(target, saved)
+        item["action"] = "replace"
+    context["metadata"]["items"].append(item)
+
+def finish_backup(context: dict | None, status: str):
+    if context is None:
+        return
+    context["metadata"]["status"] = status
+    context["metadata"]["item_count"] = len(context["metadata"]["items"])
+    write_backup_metadata(context)
+
+def load_backup(backup_id: str) -> tuple[Path, dict]:
+    path = backup_path(backup_id)
+    metadata_path = path / "metadata.json"
+    if not metadata_path.is_file():
+        raise ValueError("Backup metadata is missing.")
+    metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+    return path, metadata
+
+def folder_size(path: Path) -> int:
+    total = 0
+    for item in path.rglob("*"):
+        try:
+            if item.is_file():
+                total += item.stat().st_size
+        except OSError:
+            pass
+    return total
+
+def list_backups():
+    backups = []
+    for path in BACKUP_ROOT.iterdir():
+        if not path.is_dir() or not (path / "metadata.json").is_file():
+            continue
+        try:
+            metadata = json.loads((path / "metadata.json").read_text(encoding="utf-8"))
+            backups.append({
+                "id": path.name,
+                "name": metadata.get("name") or path.name,
+                "created": metadata.get("created", ""),
+                "sd_name": metadata.get("sd_name", ""),
+                "packages": metadata.get("packages", []),
+                "reason": metadata.get("reason", "update"),
+                "status": metadata.get("status", "unknown"),
+                "item_count": len(metadata.get("items", [])),
+                "size": folder_size(path),
+            })
+        except (OSError, ValueError, json.JSONDecodeError):
+            continue
+    backups.sort(key=lambda item: item["created"], reverse=True)
+    return {"backups": backups, "folder": str(BACKUP_ROOT)}
+
+def safe_homebrew_name(value: str, filename: str) -> str:
+    candidate = value.strip() or Path(filename).stem
+    candidate = re.sub(r"[^A-Za-z0-9._-]+", "-", candidate).strip(".-")
+    if not candidate:
+        raise ValueError("Enter a valid Homebrew app folder name.")
+    return candidate[:100]
 
 def new_job(label: str):
     jid = uuid.uuid4().hex
@@ -189,8 +326,11 @@ def update_job(jid: str, *, log=None, percent=None, state=None, backup=None, err
         if error is not None:
             j["error"] = error
 
-def download_to(url: str, dest: Path, jid: str, label: str):
-    update_job(jid, log=f"Laster ned {label} …")
+def progress_between(start: float, end: float, fraction: float) -> int:
+    return int(start + (end - start) * max(0.0, min(1.0, fraction)))
+
+def download_to(url: str, dest: Path, jid: str, label: str, progress_start=2, progress_end=18):
+    update_job(jid, log=f"Downloading {label} …")
     req = urllib.request.Request(url, headers={"User-Agent": f"Switch-SD-Updater/{APP_VERSION}"})
     with urllib.request.urlopen(req, timeout=45) as r, dest.open("wb") as out:
         total = int(r.headers.get("Content-Length") or 0)
@@ -202,9 +342,8 @@ def download_to(url: str, dest: Path, jid: str, label: str):
             out.write(chunk)
             done += len(chunk)
             if total:
-                # Reserve 0-18% for downloads.
-                update_job(jid, percent=min(18, int(done / total * 18)))
-    update_job(jid, log=f"Nedlasting ferdig: {label} ({dest.stat().st_size/1024/1024:.1f} MB)")
+                update_job(jid, percent=progress_between(progress_start, progress_end, done / total))
+    update_job(jid, log=f"Download complete: {label} ({dest.stat().st_size/1024/1024:.1f} MB)")
 
 def maybe_unwrap_stage(stage: Path, jid: str):
     entries = list(stage.iterdir())
@@ -212,7 +351,7 @@ def maybe_unwrap_stage(stage: Path, jid: str):
         only = entries[0]
         markers = [(only / x).exists() for x in ("atmosphere", "bootloader", "switch")]
         if any(markers):
-            update_job(jid, log=f"ZIP har yttermappe '{only.name}'. Bruker innholdet som SD-rot.")
+            update_job(jid, log=f"ZIP has an outer folder named '{only.name}'. Using its contents as the SD root.")
             tmp = stage.parent / (stage.name + "_unwrapped")
             tmp.mkdir()
             for child in only.iterdir():
@@ -220,8 +359,8 @@ def maybe_unwrap_stage(stage: Path, jid: str):
             shutil.rmtree(stage)
             tmp.rename(stage)
 
-def extract_zip(zip_path: Path, stage: Path, jid: str):
-    update_job(jid, log=f"Kontrollerer ZIP: {zip_path.name}", percent=20)
+def extract_zip(zip_path: Path, stage: Path, jid: str, progress_start=20, progress_end=40):
+    update_job(jid, log=f"Validating ZIP: {zip_path.name}", percent=progress_start)
     with zipfile.ZipFile(zip_path) as zf:
         members = safe_zip_members(zf)
         files = [m for m in members if not m.is_dir()]
@@ -245,39 +384,35 @@ def extract_zip(zip_path: Path, stage: Path, jid: str):
                 shutil.copyfileobj(src, dst, length=1024 * 256)
             done += 1
             if done == 1 or done % 20 == 0 or done == total:
-                update_job(jid, log=f"Pakker ut: {name}", percent=20 + int(done / total * 20))
+                update_job(jid, log=f"Extracting: {name}", percent=progress_between(progress_start, progress_end, done / total))
     maybe_unwrap_stage(stage, jid)
-    update_job(jid, log="ZIP er pakket ut og validert.", percent=40)
+    update_job(jid, log="ZIP archive extracted and validated.", percent=progress_end)
 
 def collect_stage_files(stage: Path):
     return [p for p in stage.rglob("*") if p.is_file()]
 
-def backup_and_copy(stage: Path, sd: Path, backup: Path, jid: str, label: str):
+def backup_and_copy(stage: Path, sd: Path, backup_context: dict | None, jid: str, label: str, progress_start=42, progress_end=88):
     files = collect_stage_files(stage)
     if not files:
-        raise ValueError("Pakken inneholder ingen filer.")
-    update_job(jid, log=f"{label}: {len(files)} filer skal behandles.")
-    backup.mkdir(parents=True, exist_ok=True)
+        raise ValueError("The package contains no files.")
+    update_job(jid, log=f"{label}: processing {len(files)} files.")
     total = len(files)
 
     for i, src in enumerate(files, start=1):
         rel = src.relative_to(stage)
         dst = sd / rel
-        bak = backup / rel
-
-        if dst.exists() and dst.is_file():
-            bak.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(dst, bak)
-
+        record_before_change(dst, sd, backup_context)
         dst.parent.mkdir(parents=True, exist_ok=True)
         # copyfile deliberately does not copy xattrs/resource forks.
         shutil.copyfile(src, dst)
 
         if i == 1 or i % 15 == 0 or i == total:
+            if backup_context:
+                write_backup_metadata(backup_context)
             update_job(
                 jid,
-                log=f"Kopierer {label}: {rel.as_posix()}",
-                percent=42 + int(i / total * 45),
+                log=f"Copying {label}: {rel.as_posix()}",
+                percent=progress_between(progress_start, progress_end, i / total),
             )
 
     # Remove AppleDouble/Finder metadata only below top-level directories touched by this package.
@@ -301,76 +436,95 @@ def backup_and_copy(stage: Path, sd: Path, backup: Path, jid: str, label: str):
                     cleaned += 1
                 except Exception:
                     pass
-    update_job(jid, log=f"{label}: kopiering ferdig. Fjernet {cleaned} macOS-metadatafiler.", percent=88)
+    update_job(jid, log=f"{label}: copy complete. Removed {cleaned} macOS metadata files.", percent=progress_end)
 
 def find_hekate_payload(stage: Path):
     candidates = sorted(stage.glob("hekate_ctcaer_*.bin"))
     return candidates[0] if candidates else None
 
-def backup_single(src: Path, backup: Path, sd: Path):
-    if src.exists() and src.is_file():
-        rel = src.relative_to(sd)
-        out = backup / rel
-        out.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(src, out)
-
-def install_extra_file(src: Path, dst: Path, backup: Path, sd: Path, jid: str, desc: str):
-    if dst.exists():
-        backup_single(dst, backup, sd)
+def install_extra_file(src: Path, dst: Path, backup_context: dict | None, sd: Path, jid: str, desc: str):
+    record_before_change(dst, sd, backup_context)
     dst.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(src, dst)
     ad = dst.parent / ("._" + dst.name)
     ad.unlink(missing_ok=True)
     update_job(jid, log=desc)
+    if backup_context:
+        write_backup_metadata(backup_context)
 
 def run_install(jid: str, spec: dict):
     if not install_lock.acquire(blocking=False):
-        update_job(jid, state="error", error="En annen installasjon kjører allerede.", log="Avbrutt: en annen installasjon kjører.")
+        update_job(jid, state="error", error="Another installation is already running.", log="Stopped: another installation is already running.")
         return
     work = Path(tempfile.mkdtemp(prefix="switch-sd-updater-job-"))
+    backup_context = None
     try:
-        update_job(jid, state="running", log="Starter installasjon.", percent=1)
+        update_job(jid, state="running", log="Starting installation.", percent=1)
         sd = validate_sd_root(spec["sd_root"])
-        update_job(jid, log=f"SD-kort: {sd}")
-
-        stamp = dt.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
-        session_backup = BACKUP_ROOT / stamp
-        session_backup.mkdir(parents=True, exist_ok=True)
-        update_job(jid, backup=str(session_backup), log=f"Backup: {session_backup}")
+        update_job(jid, log=f"SD card: {sd}")
 
         packages = spec.get("packages", [])
         if not packages:
-            raise ValueError("Ingen pakker er valgt.")
+            raise ValueError("No packages were selected.")
+        if spec.get("create_backup", True):
+            backup_context = create_backup_context(sd, [pkg.get("label", "Package") for pkg in packages])
+            update_job(jid, backup=str(backup_context["path"]), log=f"Backup created: {backup_context['path'].name}")
+        else:
+            update_job(jid, log="The user chose to continue without a backup.")
 
         for package_index, pkg in enumerate(packages, start=1):
             kind = pkg.get("kind", "package")
             label = pkg.get("label") or kind
             update_job(jid, log=f"=== {label} ===")
+            package_start = 2 + ((package_index - 1) / len(packages)) * 93
+            package_end = 2 + (package_index / len(packages)) * 93
+            package_span = package_end - package_start
+            download_end = package_start + package_span * 0.18
+            extract_start = package_start + package_span * 0.20
+            extract_end = package_start + package_span * 0.45
+            copy_start = package_start + package_span * 0.47
+            copy_end = package_start + package_span * 0.90
 
-            zip_path = work / f"{package_index}_{re.sub(r'[^A-Za-z0-9._-]+', '_', label)}.zip"
+            file_type = pkg.get("file_type", "zip").lower()
+            if file_type not in ("zip", "nro"):
+                raise ValueError(f"Unsupported package type: {file_type}")
+            original_name = Path(pkg.get("filename") or f"{label}.{file_type}").name
+            package_path = work / f"{package_index}_{re.sub(r'[^A-Za-z0-9._-]+', '_', original_name)}"
             if pkg.get("upload_id"):
                 uploaded = UPLOAD_DIR / pkg["upload_id"]
                 if not uploaded.is_file():
-                    raise ValueError("Den opplastede ZIP-filen finnes ikke lenger.")
-                shutil.copyfile(uploaded, zip_path)
-                update_job(jid, log=f"Bruker opplastet ZIP: {pkg.get('filename', uploaded.name)}")
+                    raise ValueError("The uploaded package is no longer available.")
+                shutil.copyfile(uploaded, package_path)
+                update_job(jid, log=f"Using uploaded file: {original_name}")
+                update_job(jid, percent=download_end)
             else:
-                url = pkg.get("zip_url", "")
+                url = pkg.get("download_url") or pkg.get("zip_url", "")
                 if not url.startswith("https://"):
-                    raise ValueError("Ugyldig nedlastings-URL.")
-                download_to(url, zip_path, jid, zip_path.name)
+                    raise ValueError("Invalid download URL.")
+                download_to(url, package_path, jid, original_name, package_start, download_end)
+
+            if file_type == "nro":
+                if not original_name.lower().endswith(".nro"):
+                    raise ValueError("A Homebrew NRO package must use the .nro extension.")
+                app_folder = safe_homebrew_name(pkg.get("app_name", ""), original_name)
+                destination = sd / "switch" / app_folder / original_name
+                install_extra_file(
+                    package_path, destination, backup_context, sd, jid,
+                    f"Installed Homebrew app at {destination.relative_to(sd).as_posix()}.",
+                )
+                update_job(jid, percent=package_end)
+                continue
 
             stage = work / f"stage_{package_index}"
-            extract_zip(zip_path, stage, jid)
-            pkg_backup = session_backup / f"{package_index}_{re.sub(r'[^A-Za-z0-9._-]+', '_', label)}"
-            backup_and_copy(stage, sd, pkg_backup, jid, label)
+            extract_zip(package_path, stage, jid, extract_start, extract_end)
+            backup_and_copy(stage, sd, backup_context, jid, label, copy_start, copy_end)
 
             if kind == "atmosphere":
                 fusee_target = pkg.get("fusee_target", "none")
                 fusee_url = pkg.get("fusee_url", "")
                 if fusee_target != "none" and fusee_url:
                     fusee_tmp = work / f"fusee_{package_index}.bin"
-                    download_to(fusee_url, fusee_tmp, jid, "fusee.bin")
+                    download_to(fusee_url, fusee_tmp, jid, "fusee.bin", copy_end, package_end)
                     if fusee_target == "hekate":
                         dst = sd / "bootloader" / "payloads" / "fusee.bin"
                     elif fusee_target == "root":
@@ -379,8 +533,8 @@ def run_install(jid: str, spec: dict):
                         dst = None
                     if dst:
                         install_extra_file(
-                            fusee_tmp, dst, pkg_backup, sd, jid,
-                            f"Oppdaterte {dst.relative_to(sd).as_posix()} fra samme Atmosphère-release."
+                            fusee_tmp, dst, backup_context, sd, jid,
+                            f"Updated {dst.relative_to(sd).as_posix()} from the same Atmosphère release."
                         )
 
             if kind == "hekate" and pkg.get("replace_payload_bin"):
@@ -388,22 +542,79 @@ def run_install(jid: str, spec: dict):
                 if payload:
                     dst = sd / "payload.bin"
                     install_extra_file(
-                        payload, dst, pkg_backup, sd, jid,
-                        "Erstattet payload.bin på SD-roten med valgt Hekate-payload."
+                        payload, dst, backup_context, sd, jid,
+                        "Replaced payload.bin in the SD root with the selected Hekate payload."
                     )
                 else:
-                    update_job(jid, log="Fant ingen hekate_ctcaer_*.bin i Hekate-pakken; payload.bin ble ikke endret.")
+                    update_job(jid, log="No hekate_ctcaer_*.bin file was found in the Hekate package; payload.bin was not changed.")
 
-        update_job(jid, log="Synkroniserer filsystemet …", percent=97)
+            update_job(jid, percent=package_end)
+
+        update_job(jid, log="Synchronizing the file system …", percent=97)
         try:
             os.sync()
         except Exception:
             pass
-        update_job(jid, log="Ferdig. Mat ut SD-kortet fra Finder før du tar det ut.", percent=100, state="done")
+        finish_backup(backup_context, "complete")
+        update_job(jid, log="Done. Eject the SD card in Finder before removing it.", percent=100, state="done")
     except Exception as e:
-        update_job(jid, state="error", error=str(e), log=f"FEIL: {e}")
+        finish_backup(backup_context, "incomplete")
+        update_job(jid, state="error", error=str(e), log=f"ERROR: {e}")
     finally:
         shutil.rmtree(work, ignore_errors=True)
+        install_lock.release()
+
+def run_restore(jid: str, backup_id: str, sd_root: str):
+    if not install_lock.acquire(blocking=False):
+        update_job(jid, state="error", error="Another installation or restore is already running.", log="Stopped: the SD card is busy.")
+        return
+    safety_context = None
+    try:
+        update_job(jid, state="running", log="Starting backup restore.", percent=1)
+        sd = validate_sd_root(sd_root)
+        source_path, metadata = load_backup(backup_id)
+        items = metadata.get("items", [])
+        if not items:
+            raise ValueError("This backup contains no recorded changes to restore.")
+        safety_context = create_backup_context(sd, [f"State before restoring {metadata.get('name', backup_id)}"], "pre_restore")
+        update_job(jid, backup=str(safety_context["path"]), log=f"Created restore safety backup: {safety_context['path'].name}")
+
+        total = len(items)
+        for index, item in enumerate(items, start=1):
+            relative = safe_relative_path(item.get("path", ""))
+            target = sd / relative
+            record_before_change(target, sd, safety_context)
+            action = item.get("action")
+            if action == "replace":
+                saved = source_path / "files" / relative
+                if not saved.is_file():
+                    raise ValueError(f"Backup file is missing: {relative.as_posix()}")
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(saved, target)
+            elif action == "create":
+                if target.exists():
+                    if not target.is_file():
+                        raise ValueError(f"Expected a file while restoring: {relative.as_posix()}")
+                    target.unlink()
+            else:
+                raise ValueError("Backup contains an unknown restore action.")
+            (target.parent / f"._{target.name}").unlink(missing_ok=True)
+            if index == 1 or index % 20 == 0 or index == total:
+                write_backup_metadata(safety_context)
+                update_job(jid, log=f"Restoring: {relative.as_posix()}", percent=progress_between(5, 95, index / total))
+
+        finish_backup(safety_context, "complete")
+        metadata["last_restored"] = dt.datetime.now().isoformat(timespec="seconds")
+        write_backup_metadata({"path": source_path, "metadata": metadata})
+        try:
+            os.sync()
+        except Exception:
+            pass
+        update_job(jid, log="Backup restored. A safety backup of the pre-restore state was also created.", percent=100, state="done")
+    except Exception as error:
+        finish_backup(safety_context, "incomplete")
+        update_job(jid, state="error", error=str(error), log=f"ERROR: {error}")
+    finally:
         install_lock.release()
 
 class Handler(BaseHTTPRequestHandler):
@@ -433,6 +644,12 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def read_json(self):
+        length = int(self.headers.get("Content-Length", "0"))
+        if length <= 0 or length > 1024 * 1024:
+            raise ValueError("Invalid request body.")
+        return json.loads(self.rfile.read(length).decode("utf-8"))
+
     def do_GET(self):
         u = urllib.parse.urlparse(self.path)
         path = u.path
@@ -444,10 +661,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.serve_file(WEB_DIR / "app.js", "application/javascript; charset=utf-8")
         if path == "/style.css":
             return self.serve_file(WEB_DIR / "style.css", "text/css; charset=utf-8")
+        if path == "/icon.png":
+            return self.serve_file(WEB_DIR / "icon.png", "image/png")
         if path == "/api/health":
-            return self.send_json({"ok": True, "version": APP_VERSION})
+            return self.send_json({"ok": True, "app": "Switch SD Updater", "version": APP_VERSION, "standalone": IS_STANDALONE})
         if path == "/api/volumes":
             return self.send_json({"volumes": list_volumes()})
+        if path == "/api/backups":
+            return self.send_json(list_backups())
         if path == "/api/releases":
             try:
                 repo = q.get("repo", [""])[0]
@@ -459,7 +680,7 @@ class Handler(BaseHTTPRequestHandler):
             with jobs_lock:
                 job = jobs.get(jid)
                 if not job:
-                    return self.send_json({"error": "Jobben finnes ikke."}, 404)
+                    return self.send_json({"error": "Job not found."}, 404)
                 return self.send_json(job)
         self.send_error(404)
 
@@ -469,30 +690,32 @@ class Handler(BaseHTTPRequestHandler):
         q = urllib.parse.parse_qs(u.query)
 
         if path == "/api/upload":
+            dest = None
             try:
-                name = q.get("name", ["package.zip"])[0]
-                if not name.lower().endswith(".zip"):
-                    raise ValueError("Bare ZIP-filer støttes.")
+                name = Path(q.get("name", ["package.zip"])[0]).name
+                suffix = Path(name).suffix.lower()
+                if suffix not in (".zip", ".nro"):
+                    raise ValueError("Only ZIP and NRO files are supported.")
                 length = int(self.headers.get("Content-Length", "0"))
                 if length <= 0:
-                    raise ValueError("Tom opplasting.")
+                    raise ValueError("The upload is empty.")
                 max_size = 1024 * 1024 * 1024  # 1 GiB
                 if length > max_size:
-                    raise ValueError("ZIP-filen er større enn 1 GiB.")
-                upload_id = uuid.uuid4().hex + ".zip"
+                    raise ValueError("The file is larger than 1 GiB.")
+                upload_id = uuid.uuid4().hex + suffix
                 dest = UPLOAD_DIR / upload_id
                 remaining = length
                 with dest.open("wb") as out:
                     while remaining:
                         chunk = self.rfile.read(min(1024 * 1024, remaining))
                         if not chunk:
-                            raise IOError("Opplastingen ble avbrutt.")
+                            raise IOError("The upload was interrupted.")
                         out.write(chunk)
                         remaining -= len(chunk)
-                # Quick structural validation.
-                with zipfile.ZipFile(dest) as zf:
-                    safe_zip_members(zf)
-                digest = hashlib.sha256(dest.read_bytes()).hexdigest()
+                if suffix == ".zip":
+                    with zipfile.ZipFile(dest) as zf:
+                        safe_zip_members(zf)
+                digest = sha256_file(dest)
                 return self.send_json({
                     "ok": True,
                     "upload_id": upload_id,
@@ -501,13 +724,13 @@ class Handler(BaseHTTPRequestHandler):
                     "sha256": digest,
                 })
             except Exception as e:
+                if dest:
+                    dest.unlink(missing_ok=True)
                 return self.send_json({"error": str(e)}, 400)
 
         if path == "/api/install":
             try:
-                length = int(self.headers.get("Content-Length", "0"))
-                body = self.rfile.read(length)
-                spec = json.loads(body.decode("utf-8"))
+                spec = self.read_json()
                 validate_sd_root(spec.get("sd_root", ""))
                 jid = new_job("Switch SD update")
                 t = threading.Thread(target=run_install, args=(jid, spec), daemon=True)
@@ -516,33 +739,94 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 return self.send_json({"error": str(e)}, 400)
 
+        if path == "/api/backups/open":
+            try:
+                BACKUP_ROOT.mkdir(parents=True, exist_ok=True)
+                subprocess.Popen(["/usr/bin/open", str(BACKUP_ROOT)])
+                return self.send_json({"ok": True})
+            except Exception as e:
+                return self.send_json({"error": str(e)}, 400)
+
+        backup_match = re.fullmatch(r"/api/backups/([^/]+)/(restore|rename)", path)
+        if backup_match:
+            backup_id = urllib.parse.unquote(backup_match.group(1))
+            action = backup_match.group(2)
+            try:
+                if action == "restore":
+                    body = self.read_json()
+                    validate_sd_root(body.get("sd_root", ""))
+                    load_backup(backup_id)
+                    jid = new_job("Restore backup")
+                    threading.Thread(target=run_restore, args=(jid, backup_id, body["sd_root"]), daemon=True).start()
+                    return self.send_json({"ok": True, "job_id": jid})
+                body = self.read_json()
+                name = str(body.get("name", "")).strip()
+                if not name or len(name) > 120 or any(ord(char) < 32 for char in name):
+                    raise ValueError("Enter a backup name between 1 and 120 characters.")
+                backup_dir, metadata = load_backup(backup_id)
+                metadata["name"] = name
+                write_backup_metadata({"path": backup_dir, "metadata": metadata})
+                return self.send_json({"ok": True})
+            except Exception as e:
+                return self.send_json({"error": str(e)}, 400)
+
+        if path == "/api/shutdown":
+            if install_lock.locked():
+                return self.send_json({"error": "An installation is currently running."}, 409)
+            self.send_json({"ok": True})
+            threading.Thread(target=self.server.shutdown, daemon=True).start()
+            return
+
         self.send_error(404)
 
-def open_browser():
+    def do_DELETE(self):
+        path = urllib.parse.urlparse(self.path).path
+        match = re.fullmatch(r"/api/backups/([^/]+)", path)
+        if not match:
+            return self.send_error(404)
+        if install_lock.locked():
+            return self.send_json({"error": "Wait for the current installation or restore to finish."}, 409)
+        try:
+            target = backup_path(urllib.parse.unquote(match.group(1)))
+            shutil.rmtree(target)
+            return self.send_json({"ok": True})
+        except Exception as e:
+            return self.send_json({"error": str(e)}, 400)
+
+def open_browser(port: int):
     time.sleep(0.8)
-    webbrowser.open(f"http://{HOST}:{PORT}/")
+    webbrowser.open(f"http://{HOST}:{port}/")
+
+def create_server():
+    last_error = None
+    for port in range(PORT, PORT + 31):
+        try:
+            return ThreadingHTTPServer((HOST, port), Handler), port
+        except OSError as error:
+            last_error = error
+    raise RuntimeError(f"Could not find an available local port between {PORT} and {PORT + 30}: {last_error}")
 
 def main():
     app_log(f"Starting version {APP_VERSION}")
+    httpd, port = create_server()
     print("")
     print("Switch SD Updater Web")
     print("=====================")
-    print(f"Åpner: http://{HOST}:{PORT}/")
+    print(f"Opening: http://{HOST}:{port}/")
     print("")
-    print("Dette terminalvinduet er med vilje synlig.")
-    print("La det stå åpent mens du bruker web-grensesnittet.")
-    print("Trykk Ctrl+C her for å stoppe appen.")
+    print("Keep this process running while using the web interface.")
+    print("Press Ctrl+C to stop the app.")
     print("")
-    print(f"Loggfil: {APP_LOG}")
+    print(f"Log file: {APP_LOG}")
     print("")
-    threading.Thread(target=open_browser, daemon=True).start()
-    httpd = ThreadingHTTPServer((HOST, PORT), Handler)
+    threading.Thread(target=open_browser, args=(port,), daemon=True).start()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
-        print("\nStopper …")
+        print("\nStopping …")
     finally:
         httpd.server_close()
+        remove_uploaded_files()
 
 if __name__ == "__main__":
     main()
