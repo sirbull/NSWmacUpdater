@@ -27,6 +27,7 @@ Useful official Apple links:
 ## Highlights
 
 - Additive Atmosphère, Hekate, sigpatches, and Homebrew updates that preserve unrelated files.
+- Local firmware ZIP extraction to `firmware/<zip-name>/`, with `.DS_Store` and `._*` metadata excluded.
 - GitHub release, direct URL, ZIP, and NRO installation options.
 - Optional rollback backups before updates.
 - Backup listing, rename, restore, confirmed deletion, and Finder access.
