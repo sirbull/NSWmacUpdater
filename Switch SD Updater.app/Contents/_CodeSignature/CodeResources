@@ -10,11 +10,11 @@
 		</data>
 		<key>Resources/Server/SwitchSDUpdaterServer</key>
 		<data>
-		c7bIVCYtxiC/Yfd9ZQJ9cTQ6StE=
+		BsE15Ia3yVdTuzFUcDydrPKvUcM=
 		</data>
 		<key>Resources/Server/_internal/base_library.zip</key>
 		<data>
-		fE2as8LEThD7ZESaRWEPiVH6ST4=
+		saIcJGSsRP3U0D/KHvQj7KLFsL4=
 		</data>
 		<key>Resources/Server/_internal/libpython3.12.dylib</key>
 		<data>
@@ -22,7 +22,7 @@
 		</data>
 		<key>Resources/Server/_internal/web/app.js</key>
 		<data>
-		YTXi5bNLiIZRRHE3h8ceiuw2TX8=
+		dnVKGzgPbzyXrHMrngY6Ye2cSgg=
 		</data>
 		<key>Resources/Server/_internal/web/icon.png</key>
 		<data>
@@ -30,7 +30,7 @@
 		</data>
 		<key>Resources/Server/_internal/web/index.html</key>
 		<data>
-		/t39fj8Vq99mf0Fg0HOu263WY5s=
+		ryn3FMYRIDhHOdCS1eiEFeV2dkk=
 		</data>
 		<key>Resources/Server/_internal/web/style.css</key>
 		<data>
@@ -42,11 +42,11 @@
 		</data>
 		<key>Resources/server.py</key>
 		<data>
-		l5fpm7YWlxrK4Li2nVj91zxm6rE=
+		HWbl2yWARtRydZ5BgT8nLKsWPok=
 		</data>
 		<key>Resources/web/app.js</key>
 		<data>
-		YTXi5bNLiIZRRHE3h8ceiuw2TX8=
+		dnVKGzgPbzyXrHMrngY6Ye2cSgg=
 		</data>
 		<key>Resources/web/icon.png</key>
 		<data>
@@ -54,7 +54,7 @@
 		</data>
 		<key>Resources/web/index.html</key>
 		<data>
-		/t39fj8Vq99mf0Fg0HOu263WY5s=
+		ryn3FMYRIDhHOdCS1eiEFeV2dkk=
 		</data>
 		<key>Resources/web/style.css</key>
 		<data>
@@ -74,14 +74,14 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			Wb9mXtN/GpwC1GyYUIr51PgEcMuVe6tD9mNRyz4ZuF0=
+			JWrHSmuEDZTuv4A2H2rs+khYYlIuBrFtkTgDZGOrTs8=
 			</data>
 		</dict>
 		<key>Resources/Server/_internal/base_library.zip</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			xlNg0eVNgOi1EyBwKCQ5ocNT+2XEQBMvLSpqaHTijC8=
+			tGrk0Fz56zwSFDjZ5UutCYfwrkdR5brRSmJTHDtwOBo=
 			</data>
 		</dict>
 		<key>Resources/Server/_internal/libpython3.12.dylib</key>
@@ -95,7 +95,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			AJ8Wg6e+FEHpUT0DKiEuvqXc1mBsoLmoKTkoB6UgF48=
+			PCh4N2hFVTqpQFL35qbdRcA9N9s443XI9ZMw1AXd1UE=
 			</data>
 		</dict>
 		<key>Resources/Server/_internal/web/icon.png</key>
@@ -109,7 +109,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			Q1MglkxmHVjWLz6AgLZNOs0gP7DCmreX3WUryeEcg4E=
+			+WIswXVX4ypcr0aPWxm4dDUFfDDc4fI8NCmhu2f9P/U=
 			</data>
 		</dict>
 		<key>Resources/Server/_internal/web/style.css</key>
@@ -130,14 +130,14 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			cGUbn4lX3/vRBNWjXM7fWvN4Hrm573R2H8tibsvOUQY=
+			dvQkv0TP8QiWtXlCDTywMSvOt63CR7GhLv0tEUFpglM=
 			</data>
 		</dict>
 		<key>Resources/web/app.js</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			AJ8Wg6e+FEHpUT0DKiEuvqXc1mBsoLmoKTkoB6UgF48=
+			PCh4N2hFVTqpQFL35qbdRcA9N9s443XI9ZMw1AXd1UE=
 			</data>
 		</dict>
 		<key>Resources/web/icon.png</key>
@@ -151,7 +151,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			Q1MglkxmHVjWLz6AgLZNOs0gP7DCmreX3WUryeEcg4E=
+			+WIswXVX4ypcr0aPWxm4dDUFfDDc4fI8NCmhu2f9P/U=
 			</data>
 		</dict>
 		<key>Resources/web/style.css</key>

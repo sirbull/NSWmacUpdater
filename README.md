@@ -36,6 +36,7 @@ The updater is additive: it only adds or replaces files that are present in the 
 - Install a Homebrew app from a GitHub release, direct HTTPS URL, ZIP file, or NRO file.
 - Place standalone NRO files in `switch/<app-name>/` automatically.
 - Install a locally selected sigpatches ZIP without locating, downloading, or providing that content.
+- Extract a locally selected firmware ZIP into its own `firmware/<zip-name>/` folder on the SD card.
 - Create an optional rollback backup before every update.
 - List, rename, restore, delete, and reveal backups in Finder.
 - Create an automatic safety backup before restoring another backup.
@@ -78,9 +79,10 @@ Official Apple resources:
 3. Enable the packages you want to install.
 4. For Atmosphère or Hekate, choose either a GitHub repository URL and release, or a local ZIP.
 5. For a Homebrew app, choose GitHub, a direct `.zip`/`.nro` URL, or a local file.
-6. Select **Review and start update**.
-7. Choose whether to create a backup before the update.
-8. Wait for the operation to finish, then eject the SD card in Finder before removing it.
+6. Optionally choose a local firmware ZIP. It is extracted under `firmware/<zip-name>/` and Finder metadata is removed from that destination.
+7. Select **Review and start update**.
+8. Choose whether to create a backup before the update.
+9. Wait for the operation to finish, then eject the SD card in Finder before removing it.
 
 ## Backups
 

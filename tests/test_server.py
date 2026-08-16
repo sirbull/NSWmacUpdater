@@ -193,5 +193,39 @@ class HomebrewTests(unittest.TestCase):
             self.assertEqual(server.jobs[job_id]["state"], "done")
 
 
+class FirmwareArchiveTests(unittest.TestCase):
+    def test_firmware_zip_is_extracted_to_its_own_clean_folder(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sd, upload_root, backup_root = root / "sd", root / "uploads", root / "backups"
+            sd.mkdir(); upload_root.mkdir(); backup_root.mkdir()
+            upload_id = "firmware-20.1.0.zip"
+            with zipfile.ZipFile(upload_root / upload_id, "w") as archive:
+                archive.writestr("firmware/package1.nca", b"firmware-data")
+                archive.writestr("firmware/.DS_Store", b"finder")
+                archive.writestr("firmware/._package1.nca", b"appledouble")
+            destination = sd / "firmware" / "firmware-20.1.0"
+            destination.mkdir(parents=True)
+            (destination / ".DS_Store").write_bytes(b"old finder data")
+
+            spec = {
+                "sd_root": str(sd),
+                "create_backup": True,
+                "packages": [{
+                    "kind": "firmware", "label": "Firmware archive — firmware-20.1.0.zip",
+                    "file_type": "zip", "filename": "firmware-20.1.0.zip", "upload_id": upload_id,
+                }],
+            }
+            with patch.object(server, "UPLOAD_DIR", upload_root), patch.object(server, "BACKUP_ROOT", backup_root), patch.object(server, "validate_sd_root", return_value=sd):
+                job_id = server.new_job("firmware")
+                server.run_install(job_id, spec)
+
+            self.assertEqual((destination / "firmware" / "package1.nca").read_bytes(), b"firmware-data")
+            self.assertFalse((destination / ".DS_Store").exists())
+            self.assertFalse((destination / "firmware" / ".DS_Store").exists())
+            self.assertFalse((destination / "firmware" / "._package1.nca").exists())
+            self.assertEqual(server.jobs[job_id]["state"], "done")
+
+
 if __name__ == "__main__":
     unittest.main()

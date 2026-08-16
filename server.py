@@ -332,6 +332,13 @@ def safe_homebrew_name(value: str, filename: str) -> str:
         raise ValueError("Enter a valid Homebrew app folder name.")
     return candidate[:100]
 
+def safe_firmware_folder_name(filename: str) -> str:
+    """Derive a stable, safe SD-card folder name from a firmware ZIP name."""
+    candidate = re.sub(r"[^A-Za-z0-9._-]+", "-", Path(filename).stem).strip(".-")
+    if not candidate:
+        raise ValueError("The firmware ZIP needs a valid filename.")
+    return candidate[:100]
+
 def new_job(label: str):
     jid = uuid.uuid4().hex
     with jobs_lock:
@@ -490,16 +497,27 @@ def run_macos_metadata_cleanup(jid: str, sd_root: str):
     finally:
         install_lock.release()
 
-def backup_and_copy(stage: Path, sd: Path, backup_context: dict | None, jid: str, label: str, progress_start=42, progress_end=88):
+def backup_and_copy(
+    stage: Path,
+    sd: Path,
+    backup_context: dict | None,
+    jid: str,
+    label: str,
+    progress_start=42,
+    progress_end=88,
+    destination_root: Path | None = None,
+    clean_destination_root=False,
+):
     files = collect_stage_files(stage)
     if not files:
         raise ValueError("The package contains no files.")
     update_job(jid, log=f"{label}: processing {len(files)} files.")
     total = len(files)
+    destination_root = destination_root or sd
 
     for i, src in enumerate(files, start=1):
         rel = src.relative_to(stage)
-        dst = sd / rel
+        dst = destination_root / rel
         record_before_change(dst, sd, backup_context)
         dst.parent.mkdir(parents=True, exist_ok=True)
         # copyfile deliberately does not copy xattrs/resource forks.
@@ -514,11 +532,13 @@ def backup_and_copy(stage: Path, sd: Path, backup_context: dict | None, jid: str
                 percent=progress_between(progress_start, progress_end, i / total),
             )
 
-    # Remove AppleDouble/Finder metadata only below top-level directories touched by this package.
+    # Remove AppleDouble/Finder metadata only below directories touched by this package.
+    # Firmware archives get a dedicated destination, so clean that complete
+    # destination rather than leaving old Finder sidecars inside it.
     touched_top = {p.relative_to(stage).parts[0] for p in files if p.relative_to(stage).parts}
+    cleanup_roots = [destination_root] if clean_destination_root else [destination_root / top for top in touched_top]
     cleaned = 0
-    for top in touched_top:
-        target = sd / top
+    for target in cleanup_roots:
         if target.is_dir():
             for noise in target.rglob("*"):
                 if noise.is_file() and is_macos_metadata_file(noise.name):
@@ -616,7 +636,23 @@ def run_install(jid: str, spec: dict):
 
             stage = work / f"stage_{package_index}"
             extract_zip(package_path, stage, jid, extract_start, extract_end)
-            backup_and_copy(stage, sd, backup_context, jid, label, copy_start, copy_end)
+            if kind == "firmware":
+                firmware_folder = safe_firmware_folder_name(original_name)
+                firmware_destination = sd / "firmware" / firmware_folder
+                update_job(jid, log=f"Firmware destination: {firmware_destination.relative_to(sd).as_posix()}")
+                backup_and_copy(
+                    stage,
+                    sd,
+                    backup_context,
+                    jid,
+                    label,
+                    copy_start,
+                    copy_end,
+                    destination_root=firmware_destination,
+                    clean_destination_root=True,
+                )
+            else:
+                backup_and_copy(stage, sd, backup_context, jid, label, copy_start, copy_end)
 
             if kind == "atmosphere":
                 fusee_target = pkg.get("fusee_target", "none")

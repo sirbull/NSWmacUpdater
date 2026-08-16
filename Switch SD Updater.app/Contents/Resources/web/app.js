@@ -2,7 +2,7 @@ const $ = (id) => document.getElementById(id);
 let atmosData = null;
 let hekateData = null;
 let homebrewData = null;
-const uploads = {atmosphere:null, hekate:null, sigpatches:null, homebrew:null};
+const uploads = {atmosphere:null, hekate:null, sigpatches:null, firmware:null, homebrew:null};
 let activeJob = null;
 let jobPurpose = "update";
 const pageNames = new Set(["updater", "homebrew", "rcm", "backups"]);
@@ -127,6 +127,7 @@ function uploadElements(kind){
     atmosphere:["atmosZipInput","atmosUploadStatus","useAtmos"],
     hekate:["hekateZipInput","hekateUploadStatus","useHekate"],
     sigpatches:["sigpatchesZipInput","sigpatchesUploadStatus","useSigpatches"],
+    firmware:["firmwareZipInput","firmwareUploadStatus","useFirmware"],
     homebrew:["homebrewFileInput","homebrewUploadStatus"]
   };
   const [input,status,enabled]=map[kind];return{input:$(input),status:$(status),enabled:$(enabled)};
@@ -196,6 +197,7 @@ function collectPackages(){
     pkg.replace_payload_bin=$("replacePayload").checked;packages.push(pkg);
   }
   if($("useSigpatches").checked)packages.push(localPackage("sigpatches","Sigpatches"));
+  if($("useFirmware").checked)packages.push(localPackage("firmware","Firmware archive"));
   return packages;
 }
 async function askBackupChoice(packages,sd){

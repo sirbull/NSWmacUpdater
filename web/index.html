@@ -98,6 +98,15 @@
           <div class="dropZone" data-upload-kind="sigpatches"><input id="sigpatchesZipInput" type="file" accept=".zip,application/zip" hidden><div class="dropIcon">ZIP</div><div><b>Drop a sigpatches ZIP here</b> or <button class="linkButton" data-browse="sigpatches" type="button">choose a file</button></div><small id="sigpatchesUploadStatus">No file selected.</small></div>
         </div>
 
+        <div class="package" id="firmwarePackage">
+          <div class="packageTitle">
+            <label class="checkrow"><input type="checkbox" id="useFirmware"><span><b>Firmware archive</b><small>Extract a local firmware ZIP into its own SD-card folder</small></span></label>
+            <span class="badge">local ZIP only</span>
+          </div>
+          <p class="packageNote">The archive is extracted to <code>firmware/&lt;ZIP name&gt;/</code>. Finder metadata files (<code>.DS_Store</code> and <code>._*</code>) are excluded and removed from that folder.</p>
+          <div class="dropZone" data-upload-kind="firmware"><input id="firmwareZipInput" type="file" accept=".zip,application/zip" hidden><div class="dropIcon">ZIP</div><div><b>Drop a firmware ZIP here</b> or <button class="linkButton" data-browse="firmware" type="button">choose a file</button></div><small id="firmwareUploadStatus">No file selected.</small></div>
+        </div>
+
       </section>
 
       <section class="card actionCard">
