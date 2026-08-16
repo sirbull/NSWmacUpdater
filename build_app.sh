@@ -40,6 +40,7 @@ export MACOSX_DEPLOYMENT_TARGET=11.0
 mkdir -p "$NEW_APP/Contents/MacOS" "$NEW_APP/Contents/Resources/web" "$NEW_APP/Contents/Resources/Server"
 cp "$PROJECT_DIR/server.py" "$NEW_APP/Contents/Resources/server.py"
 cp "$PROJECT_DIR/web/index.html" "$PROJECT_DIR/web/app.js" "$PROJECT_DIR/web/style.css" "$PROJECT_DIR/web/icon.png" "$NEW_APP/Contents/Resources/web/"
+cp "$PROJECT_DIR/THIRD_PARTY_NOTICES.md" "$NEW_APP/Contents/Resources/THIRD_PARTY_NOTICES.md"
 cp -R "$BUILD_DIR/frozen/SwitchSDUpdaterServer/." "$NEW_APP/Contents/Resources/Server/"
 
 ICONSET="$BUILD_DIR/AppIcon.iconset"
@@ -84,7 +85,7 @@ LAUNCH_LOG="$HOME/Library/Logs/SwitchSDUpdaterLauncher.log"
 for APP_PORT in {8765..8795}; do
   APP_URL="http://127.0.0.1:${APP_PORT}/"
   if /usr/bin/curl --silent --fail --max-time 1 "${APP_URL}api/health" 2>/dev/null | /usr/bin/grep --quiet '"app": "Switch SD Updater"'; then
-    /usr/bin/open "$APP_URL"
+    /usr/bin/open -a "Google Chrome" "$APP_URL" 2>/dev/null || /usr/bin/open -a "Microsoft Edge" "$APP_URL" 2>/dev/null || /usr/bin/open "$APP_URL"
     exit 0
   fi
 done

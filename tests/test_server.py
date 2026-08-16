@@ -19,6 +19,20 @@ class RepositoryParsingTests(unittest.TestCase):
             server.safe_repo("Atmosphere-NX")
 
 
+class RcmPayloadTests(unittest.TestCase):
+    def test_accepts_official_hekate_and_fusee_payload_urls(self):
+        hekate = "https://github.com/CTCaer/hekate/releases/download/v6.5.3/hekate_ctcaer_6.5.3.bin"
+        fusee = "https://github.com/Atmosphere-NX/Atmosphere/releases/download/1.9.0/fusee.bin"
+        self.assertEqual(server.approved_rcm_payload_url(hekate), hekate)
+        self.assertEqual(server.approved_rcm_payload_url(fusee), fusee)
+
+    def test_rejects_non_official_payload_urls(self):
+        with self.assertRaises(ValueError):
+            server.approved_rcm_payload_url("https://example.com/payload.bin")
+        with self.assertRaises(ValueError):
+            server.approved_rcm_payload_url("https://github.com/other/project/releases/download/v1/payload.bin")
+
+
 class ZipSafetyTests(unittest.TestCase):
     def test_rejects_path_traversal(self):
         archive = io.BytesIO()
@@ -97,6 +111,55 @@ class BackupAndCopyTests(unittest.TestCase):
             self.assertEqual((sd / "bootloader" / "unrelated.ini").read_text(), "preserve")
             self.assertEqual(server.jobs[job_id]["state"], "done")
             self.assertEqual(len([path for path in backup_root.iterdir() if path.is_dir()]), 2)
+
+
+class MacosMetadataCleanupTests(unittest.TestCase):
+    def test_cleanup_removes_only_finder_metadata_and_creates_restorable_backup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sd, backup_root = root / "sd", root / "backups"
+            (sd / "atmosphere" / "contents").mkdir(parents=True)
+            (sd / ".DS_Store").write_bytes(b"finder")
+            (sd / "atmosphere" / "contents" / "._exosphere.ini").write_bytes(b"appledouble")
+            (sd / "atmosphere" / "contents" / ".config").write_bytes(b"keep")
+            (sd / "atmosphere" / "contents" / "exosphere.ini").write_bytes(b"keep")
+
+            with patch.object(server, "BACKUP_ROOT", backup_root), patch.object(server, "validate_sd_root", return_value=sd):
+                backup_root.mkdir()
+                job_id = server.new_job("macOS metadata cleanup")
+                server.run_macos_metadata_cleanup(job_id, str(sd))
+                backup = next(path for path in backup_root.iterdir() if path.is_dir())
+                metadata = json.loads((backup / "metadata.json").read_text(encoding="utf-8"))
+
+                self.assertFalse((sd / ".DS_Store").exists())
+                self.assertFalse((sd / "atmosphere" / "contents" / "._exosphere.ini").exists())
+                restore_job_id = server.new_job("restore macOS metadata cleanup")
+                server.run_restore(restore_job_id, backup.name, str(sd))
+
+            self.assertEqual((sd / ".DS_Store").read_bytes(), b"finder")
+            self.assertEqual((sd / "atmosphere" / "contents" / "._exosphere.ini").read_bytes(), b"appledouble")
+            self.assertEqual((sd / "atmosphere" / "contents" / ".config").read_bytes(), b"keep")
+            self.assertEqual((sd / "atmosphere" / "contents" / "exosphere.ini").read_bytes(), b"keep")
+            self.assertEqual(server.jobs[job_id]["state"], "done")
+            self.assertEqual(server.jobs[restore_job_id]["state"], "done")
+            self.assertEqual(metadata["reason"], "metadata_cleanup")
+            self.assertEqual({item["path"] for item in metadata["items"]}, {".DS_Store", "atmosphere/contents/._exosphere.ini"})
+
+    def test_cleanup_skips_backup_when_no_finder_metadata_exists(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sd, backup_root = root / "sd", root / "backups"
+            sd.mkdir()
+            (sd / ".switch-config").write_text("keep", encoding="utf-8")
+
+            with patch.object(server, "BACKUP_ROOT", backup_root), patch.object(server, "validate_sd_root", return_value=sd):
+                backup_root.mkdir()
+                job_id = server.new_job("macOS metadata cleanup")
+                server.run_macos_metadata_cleanup(job_id, str(sd))
+
+            self.assertEqual((sd / ".switch-config").read_text(encoding="utf-8"), "keep")
+            self.assertEqual(list(backup_root.iterdir()), [])
+            self.assertEqual(server.jobs[job_id]["state"], "done")
 
 
 class HomebrewTests(unittest.TestCase):

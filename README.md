@@ -23,6 +23,8 @@ Finder can create extra metadata when it copies files to FAT or exFAT volumes. T
 
 The extra files are harmless to macOS, but they can create clutter or compatibility problems when an SD card is read by other software or devices. Switch SD Updater copies only regular file data, does not copy extended attributes or resource forks, and removes `.DS_Store` and `._*` metadata from folders touched by an update.
 
+Use **Check SD card for macOS bugs** to scan the entire selected card and remove only those same Finder metadata files. The cleanup creates a reversible backup when it finds files; it does not remove regular, hidden, or Switch system files.
+
 The updater is additive: it only adds or replaces files that are present in the selected package. Existing unrelated files in `bootloader`, `switch`, `atmosphere`, or any other folder are not deleted.
 
 ## Features
@@ -30,12 +32,14 @@ The updater is additive: it only adds or replaces files that are present in the 
 - Install Atmosphère from a selectable GitHub release or local ZIP file.
 - Install Hekate from a selectable GitHub release or local ZIP file.
 - Optionally update `fusee.bin` and the root `payload.bin`.
+- Send an official Hekate or fusee payload, or a selected `.bin` file, to a compatible Switch in RCM mode from the RCM Injector section.
 - Install a Homebrew app from a GitHub release, direct HTTPS URL, ZIP file, or NRO file.
 - Place standalone NRO files in `switch/<app-name>/` automatically.
 - Install a locally selected sigpatches ZIP without locating, downloading, or providing that content.
 - Create an optional rollback backup before every update.
 - List, rename, restore, delete, and reveal backups in Finder.
 - Create an automatic safety backup before restoring another backup.
+- Scan the entire SD card for Finder metadata and safely clean `.DS_Store` and `._*` files.
 - Validate ZIP paths and reject symbolic links and path traversal.
 - Back up overwritten files and track newly introduced files.
 - Display live progress and detailed logs.
@@ -55,6 +59,10 @@ The updater is additive: it only adds or replaces files that are present in the 
 - An SD card slot or USB card reader.
 
 No separate software is required. The release includes its own Python runtime, and users do not need Python, Homebrew, pip, Xcode, developer tools, or Terminal utilities.
+
+### RCM Injector browser requirement
+
+The RCM Injector uses WebUSB. Open the app in Google Chrome or Microsoft Edge on macOS; Safari and Firefox do not provide the required WebUSB support. The app asks you to select the APX device before it can send a payload.
 
 Official Apple resources:
 
@@ -120,6 +128,27 @@ Logs are stored at:
 ~/Library/Logs/SwitchSDUpdaterWeb.log
 ~/Library/Logs/SwitchSDUpdaterLauncher.log
 ```
+
+## Sources and acknowledgements
+
+### Payload releases
+
+- [Atmosphère](https://github.com/Atmosphere-NX/Atmosphere) — official Atmosphère releases and `fusee.bin` payloads offered by the app.
+- [Hekate](https://github.com/CTCaer/hekate) — official Hekate releases and payloads offered by the app.
+
+### RCM Injector
+
+The payload construction and WebUSB USB-transfer flow in the RCM Injector are adapted from [WebRCM](https://github.com/reubenjds/webrcm), under its MIT license. The complete required attribution text is included in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and in the packaged app.
+
+WebRCM in turn credits these projects, which are acknowledged here as part of that lineage:
+
+- [Original WebRCM](https://github.com/webrcm/webrcm.github.io)
+- [web-fusee-launcher](https://github.com/atlas44/web-fusee-launcher) by atlas44
+
+### Technical references
+
+- [MDN WebUSB API](https://developer.mozilla.org/en-US/docs/Web/API/WebUSB_API) — browser API and compatibility guidance.
+- [W3C Secure Contexts](https://www.w3.org/TR/secure-contexts/) — local `127.0.0.1` secure-context behavior required for WebUSB.
 
 ## Development
 

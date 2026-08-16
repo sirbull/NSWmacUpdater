@@ -92,6 +92,7 @@ async function loadReleases(kind){
     const data=await api(`/api/releases?repo=${encodeURIComponent($(config.repo).value)}`);
     if(kind==="atmosphere")atmosData=data;else if(kind==="hekate")hekateData=data;else homebrewData=data;
     fillReleaseSelect(data,config.release,config.asset,kind,config.extensions);
+    if(kind==="atmosphere"||kind==="hekate")populateRcmPayloadChoices();
   }catch(error){alert(error.message)}finally{button.disabled=false;button.textContent="Load releases"}
 }
 
@@ -184,20 +185,25 @@ async function startInstall(){
   const choice=await askBackupChoice(packages,sd);if(choice==="cancel"||!choice)return;
   await submitJob("/api/install",{sd_root:sd,packages,create_backup:choice==="backup"},"update");
 }
+async function startMacosCleanup(){
+  const sd=$("sdSelect").value;if(!sd){alert("Select an SD card first.");return}
+  if(!confirm(`Check all files on:\n${sd}\n\nThis removes only Finder metadata files (.DS_Store and ._*). A restore backup is created only if files are found.`))return;
+  await submitJob("/api/sd/macos-cleanup",{sd_root:sd},"macos_cleanup");
+}
 async function submitJob(url,body,purpose){
-  $("installBtn").disabled=true;$("logBox").textContent="Starting…";updateProgress(0);setState("Starting","running");$("backupText").textContent="";
+  $("installBtn").disabled=true;$("macosCleanupBtn").disabled=true;$("logBox").textContent="Starting…";updateProgress(0);setState("Starting","running");$("backupText").textContent="";
   try{const data=await api(url,jsonOptions(body));activeJob=data.job_id;jobPurpose=purpose;location.hash="updater";pollJob()}
-  catch(error){setState("Error","error");$("logBox").textContent+=`\nERROR: ${error.message}`;$("installBtn").disabled=false}
+  catch(error){setState("Error","error");$("logBox").textContent+=`\nERROR: ${error.message}`;$("installBtn").disabled=false;$("macosCleanupBtn").disabled=false}
 }
 async function pollJob(){
   if(!activeJob)return;
   try{
     const job=await api(`/api/jobs/${activeJob}`);updateProgress(job.percent||0);$("logBox").textContent=(job.logs||[]).join("\n")||"Waiting…";$("logBox").scrollTop=$("logBox").scrollHeight;$("backupText").textContent=job.backup?`Backup: ${job.backup}`:"";
     if(job.state==="done"){
-      setState("Done","done");$("installBtn").disabled=false;activeJob=null;await loadBackups();
-      alert(jobPurpose==="restore"?"Backup restored. A safety backup was created before the restore.":"Update complete. Eject the SD card in Finder before removing it.");return;
+      setState("Done","done");$("installBtn").disabled=false;$("macosCleanupBtn").disabled=false;activeJob=null;await loadBackups();
+      alert(jobPurpose==="restore"?"Backup restored. A safety backup was created before the restore.":jobPurpose==="macos_cleanup"?"macOS metadata check complete. Eject the SD card in Finder before removing it.":"Update complete. Eject the SD card in Finder before removing it.");return;
     }
-    if(job.state==="error"){setState("Error","error");$("installBtn").disabled=false;activeJob=null;await loadBackups();alert(`The operation stopped:\n${job.error}`);return}
+    if(job.state==="error"){setState("Error","error");$("installBtn").disabled=false;$("macosCleanupBtn").disabled=false;activeJob=null;await loadBackups();alert(`The operation stopped:\n${job.error}`);return}
     setState(job.state==="queued"?"Queued":"Working…","running");setTimeout(pollJob,650);
   }catch(error){setState("Connection error","error");$("logBox").textContent+=`\nCould not read status: ${error.message}`;setTimeout(pollJob,1500)}
 }
@@ -236,12 +242,128 @@ async function quitApp(){
   try{await api("/api/shutdown",{method:"POST"});setState("Stopped","idle");$("healthDot").style.background="var(--muted)";$("healthText").textContent="server stopped";$("quitBtn").disabled=true;$("installBtn").disabled=true}catch(error){alert(`Could not quit the app: ${error.message}`)}
 }
 
+// RCM Injector. The payload construction and USB sequence are adapted from
+// WebRCM (MIT): https://github.com/reubenjds/webrcm
+const RCM_PACKET_SIZE=0x1000;
+const RCM_LENGTH=0x30298;
+const RCM_PAYLOAD_ADDRESS=0x40010000;
+const RCM_INTERMEZZO_LOCATION=0x4001f000;
+const RCM_PAYLOAD_START_OFFSET=0x2a8;
+const RCM_VULNERABILITY_LENGTH=0x7000;
+const RCM_INTERMEZZO=new Uint8Array([
+  0x44,0x00,0x9f,0xe5,0x01,0x11,0xa0,0xe3,0x40,0x20,0x9f,0xe5,0x00,0x20,0x42,0xe0,
+  0x08,0x00,0x00,0xeb,0x01,0x01,0xa0,0xe3,0x10,0xff,0x2f,0xe1,0x00,0x00,0xa0,0xe1,
+  0x2c,0x00,0x9f,0xe5,0x2c,0x10,0x9f,0xe5,0x02,0x28,0xa0,0xe3,0x01,0x00,0x00,0xeb,
+  0x20,0x00,0x9f,0xe5,0x10,0xff,0x2f,0xe1,0x04,0x30,0x90,0xe4,0x04,0x30,0x81,0xe4,
+  0x04,0x20,0x52,0xe2,0xfb,0xff,0xff,0x1a,0x1e,0xff,0x2f,0xe1,0x20,0xf0,0x01,0x40,
+  0x5c,0xf0,0x01,0x40,0x00,0x00,0x02,0x40,0x00,0x00,0x01,0x40,
+]);
+let rcmCustomFile=null;
+let rcmSending=false;
+
+function rcmSource(){return document.querySelector('input[name="rcmSource"]:checked')?.value||"hekate"}
+function rcmLog(message){
+  const box=$("rcmLogBox");const stamp=new Date().toLocaleTimeString();
+  const lines=(box.textContent==="Ready. Choose a payload, connect the Switch in RCM mode, then launch."?[]:box.textContent.split("\n"));
+  lines.push(`[${stamp}] ${message}`);box.textContent=lines.slice(-300).join("\n");box.scrollTop=box.scrollHeight;
+}
+function rcmWebUsbAvailable(){return window.isSecureContext&&!!navigator.usb}
+function updateRcmBrowserStatus(){
+  const supported=rcmWebUsbAvailable();const badge=$("rcmBrowserStatus");const warning=$("rcmBrowserWarning");
+  badge.textContent=supported?"WebUSB ready":"Chrome or Edge required";badge.classList.toggle("unsupported",!supported);warning.hidden=supported;
+  $("rcmLaunchBtn").disabled=!supported||rcmSending;
+}
+function populateRcmSelect(selectId,data,assetMatcher,emptyText){
+  const select=$(selectId);const previous=select.value;select.innerHTML="";
+  const rows=[];
+  for(const release of data?.releases||[]){
+    for(const asset of release.assets||[]){if(assetMatcher(asset))rows.push({release,asset})}
+  }
+  if(!rows.length){const option=document.createElement("option");option.value="";option.textContent=emptyText;select.appendChild(option);return}
+  for(const {release,asset} of rows){
+    const option=document.createElement("option");option.value=asset.url;option.textContent=`${release.tag} — ${asset.name} (${fmtBytes(asset.size)})`;select.appendChild(option);
+  }
+  if([...select.options].some(option=>option.value===previous))select.value=previous;
+}
+function populateRcmPayloadChoices(){
+  populateRcmSelect("rcmHekateAsset",hekateData,asset=>/^hekate_ctcaer_.*\.bin$/i.test(asset.name),"No Hekate .bin payloads found. Load releases again.");
+  populateRcmSelect("rcmFuseeAsset",atmosData,asset=>asset.name.toLowerCase()==="fusee.bin","No fusee.bin payloads found. Load releases again.");
+}
+function updateRcmSourcePanels(){
+  const source=rcmSource();
+  $("rcmHekatePanel").hidden=source!=="hekate";$("rcmFuseePanel").hidden=source!=="fusee";$("rcmCustomPanel").hidden=source!=="custom";
+}
+function setRcmCustomFile(file){
+  if(!file)return;
+  if(!/\.bin$/i.test(file.name)){alert("Choose a .bin payload file.");return}
+  if(file.size>16*1024*1024){alert("The payload is larger than 16 MB.");return}
+  rcmCustomFile=file;$("rcmFileStatus").textContent=`${file.name} • ${fmtBytes(file.size)}`;document.querySelector('input[name="rcmSource"][value="custom"]').checked=true;updateRcmSourcePanels();
+}
+async function selectedRcmPayload(){
+  const source=rcmSource();
+  if(source==="custom"){
+    if(!rcmCustomFile)throw new Error("Choose a custom .bin payload first.");
+    rcmLog(`Loading ${rcmCustomFile.name}…`);return new Uint8Array(await rcmCustomFile.arrayBuffer());
+  }
+  const select=$(source==="hekate"?"rcmHekateAsset":"rcmFuseeAsset");
+  if(!select.value)throw new Error("No official payload is selected. Refresh the releases and try again.");
+  rcmLog(`Downloading ${select.selectedOptions[0].textContent.split(" — ").slice(0,2).join(" — ")}…`);
+  const response=await fetch(`/api/rcm/payload?url=${encodeURIComponent(select.value)}`);
+  if(!response.ok){let message=`HTTP ${response.status}`;try{message=(await response.json()).error||message}catch{}throw new Error(message)}
+  return new Uint8Array(await response.arrayBuffer());
+}
+function createRcmPayload(payload){
+  const repeats=(RCM_INTERMEZZO_LOCATION-RCM_PAYLOAD_ADDRESS)/4;
+  const size=Math.ceil((RCM_PAYLOAD_START_OFFSET+4*repeats+0x1000+payload.byteLength)/RCM_PACKET_SIZE)*RCM_PACKET_SIZE;
+  const rcmPayload=new Uint8Array(size);const view=new DataView(rcmPayload.buffer);
+  view.setUint32(0,RCM_LENGTH,true);
+  for(let i=0;i<repeats;i++)view.setUint32(RCM_PAYLOAD_START_OFFSET+i*4,RCM_INTERMEZZO_LOCATION,true);
+  rcmPayload.set(RCM_INTERMEZZO,RCM_PAYLOAD_START_OFFSET+4*repeats);
+  rcmPayload.set(payload,RCM_PAYLOAD_START_OFFSET+4*repeats+0x1000);
+  return rcmPayload;
+}
+async function sendRcmPayload(device,payload){
+  await device.open();rcmLog(`Connected to ${device.manufacturerName||"NVIDIA"} ${device.productName||"APX"}.`);
+  await device.claimInterface(0);const id=await device.transferIn(1,16);
+  if(id.data){const bytes=[];for(let i=0;i<id.data.byteLength;i++)bytes.push(id.data.getUint8(i).toString(16).padStart(2,"0"));rcmLog(`Device ID: ${bytes.join("")}`)}
+  const data=createRcmPayload(payload);rcmLog(`Sending ${fmtBytes(data.byteLength)}…`);
+  let offset=0;let writes=0;
+  while(offset<data.length){const chunk=data.slice(offset,offset+Math.min(RCM_PACKET_SIZE,data.length-offset));await device.transferOut(1,chunk);offset+=chunk.length;writes++;
+    if(writes%16===0)rcmLog(`Sending payload… ${Math.round(offset/data.length*100)}%`)}
+  if(writes%2!==1){rcmLog("Switching to the higher buffer…");await device.transferOut(1,new Uint8Array(RCM_PACKET_SIZE))}
+  rcmLog("Triggering payload…");
+  const trigger=device.controlTransferIn({requestType:"standard",recipient:"interface",request:0,value:0,index:0},RCM_VULNERABILITY_LENGTH);
+  await Promise.race([trigger,new Promise(resolve=>setTimeout(resolve,1000))]).catch(()=>{});
+}
+async function launchRcmPayload(){
+  if(!rcmWebUsbAvailable())return;
+  if(rcmSending)return;rcmSending=true;const button=$("rcmLaunchBtn");button.disabled=true;button.classList.add("sending");button.textContent="Connecting…";
+  let device;
+  try{
+    rcmLog("Choose the APX device in the browser prompt.");
+    device=await navigator.usb.requestDevice({filters:[{vendorId:0x0955}]});
+    button.textContent="Loading payload…";const payload=await selectedRcmPayload();rcmLog(`Payload loaded (${fmtBytes(payload.byteLength)}).`);
+    button.textContent="Sending payload…";await sendRcmPayload(device,payload);rcmLog("Success. The Switch should now be running the selected payload.");button.textContent="Payload launched";
+  }catch(error){const message=error?.message||"Unknown error";rcmLog(`ERROR: ${message}`);button.textContent="Launch payload";
+  }finally{
+    try{await device?.close()}catch{}rcmSending=false;button.classList.remove("sending");updateRcmBrowserStatus();
+  }
+}
+function initRcm(){
+  updateRcmBrowserStatus();populateRcmPayloadChoices();
+  document.querySelectorAll('input[name="rcmSource"]').forEach(input=>input.onchange=updateRcmSourcePanels);updateRcmSourcePanels();
+  $("rcmBrowse").onclick=()=>$("rcmFileInput").click();$("rcmFileInput").onchange=event=>setRcmCustomFile(event.target.files[0]);
+  const zone=document.querySelector("[data-rcm-upload]");["dragenter","dragover"].forEach(name=>zone.addEventListener(name,event=>{event.preventDefault();zone.classList.add("drag")}));
+  ["dragleave","drop"].forEach(name=>zone.addEventListener(name,event=>{event.preventDefault();zone.classList.remove("drag")}));zone.addEventListener("drop",event=>setRcmCustomFile(event.dataTransfer.files[0]));
+  $("rcmLaunchBtn").onclick=launchRcmPayload;$("clearRcmLog").onclick=()=>{$("rcmLogBox").textContent="Ready. Choose a payload, connect the Switch in RCM mode, then launch."};
+}
+
 async function init(){
   try{const health=await api("/api/health");$("healthDot").style.background="var(--accent)";$("healthText").textContent=`${health.standalone?"standalone app":"local server"} ${health.version}`}catch{$("healthDot").style.background="var(--danger)";$("healthText").textContent="server unavailable"}
-  $("refreshVolumes").onclick=loadVolumes;$("sdSelect").onchange=updateSdInfo;$("loadAtmos").onclick=()=>loadReleases("atmosphere");$("loadHekate").onclick=()=>loadReleases("hekate");$("loadHomebrew").onclick=()=>loadReleases("homebrew");$("installBtn").onclick=startInstall;$("quitBtn").onclick=quitApp;
+  $("refreshVolumes").onclick=loadVolumes;$("sdSelect").onchange=updateSdInfo;$("loadAtmos").onclick=()=>loadReleases("atmosphere");$("loadHekate").onclick=()=>loadReleases("hekate");$("loadHomebrew").onclick=()=>loadReleases("homebrew");$("installBtn").onclick=startInstall;$("macosCleanupBtn").onclick=startMacosCleanup;$("quitBtn").onclick=quitApp;
   $("refreshBackups").onclick=loadBackups;$("openBackups").onclick=openBackups;$("backupList").onclick=backupAction;
   ["atmos","hekate","homebrew"].forEach(kind=>document.querySelectorAll(`input[name="${kind}Source"]`).forEach(input=>input.onchange=()=>updateSourcePanels(kind)));
-  initDropZones();["atmos","hekate","homebrew"].forEach(updateSourcePanels);
+  initDropZones();["atmos","hekate","homebrew"].forEach(updateSourcePanels);initRcm();
   await Promise.all([loadVolumes(),loadBackups(),loadReleases("atmosphere"),loadReleases("hekate")]);
 }
 init();

@@ -10,11 +10,11 @@
 		</data>
 		<key>Resources/Server/SwitchSDUpdaterServer</key>
 		<data>
-		H4gl+WCLR4XAFXqlGzKtGUUDkzY=
+		Id5Z6T5Stp+aZNbjdHWKhkcqf6Y=
 		</data>
 		<key>Resources/Server/_internal/base_library.zip</key>
 		<data>
-		g85pjfhaYWtK4cIPV6ixealmw34=
+		MP5c/WD8XkVTcRnSRLZx70Z6Leo=
 		</data>
 		<key>Resources/Server/_internal/libpython3.12.dylib</key>
 		<data>
@@ -22,7 +22,7 @@
 		</data>
 		<key>Resources/Server/_internal/web/app.js</key>
 		<data>
-		XwAR/HB7UX1BLbI/O5NoBmybYFI=
+		l+wbNE5Ifhhomjy1PLc/SHuBjdg=
 		</data>
 		<key>Resources/Server/_internal/web/icon.png</key>
 		<data>
@@ -30,19 +30,23 @@
 		</data>
 		<key>Resources/Server/_internal/web/index.html</key>
 		<data>
-		aty1owdNb7rtbjPGx1gtWxLabhA=
+		w9BwqW06CtQUTKDMB8qZ032jmZE=
 		</data>
 		<key>Resources/Server/_internal/web/style.css</key>
 		<data>
-		RucLhzthMa4ctWBSJB1E929hv/w=
+		8IY/iYJsWnYM11ecTiLCURj7vuc=
+		</data>
+		<key>Resources/THIRD_PARTY_NOTICES.md</key>
+		<data>
+		gd7ToKymiTJREBNDUTfPY7+XXd8=
 		</data>
 		<key>Resources/server.py</key>
 		<data>
-		8oVe6KgHm9LtA5XpDNARXcKKcyA=
+		m9qEE6p4B9xegmysehDzh9xrKZI=
 		</data>
 		<key>Resources/web/app.js</key>
 		<data>
-		XwAR/HB7UX1BLbI/O5NoBmybYFI=
+		l+wbNE5Ifhhomjy1PLc/SHuBjdg=
 		</data>
 		<key>Resources/web/icon.png</key>
 		<data>
@@ -50,11 +54,11 @@
 		</data>
 		<key>Resources/web/index.html</key>
 		<data>
-		aty1owdNb7rtbjPGx1gtWxLabhA=
+		w9BwqW06CtQUTKDMB8qZ032jmZE=
 		</data>
 		<key>Resources/web/style.css</key>
 		<data>
-		RucLhzthMa4ctWBSJB1E929hv/w=
+		8IY/iYJsWnYM11ecTiLCURj7vuc=
 		</data>
 	</dict>
 	<key>files2</key>
@@ -70,14 +74,14 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			dc+hK3W6asMfz4wFkv9Hn2JJUburShvL/3HIaEiJbm8=
+			kbaZvaAb5n5jwZsxvULJ3SWiJoWc9szHl3LXmKENgp0=
 			</data>
 		</dict>
 		<key>Resources/Server/_internal/base_library.zip</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			9HuYSFHNZcp+HxZfjolfNxWNCVP+gop08aX/vP5OUO0=
+			iT1fpv6uQpfHWOqkSQE9TWQbO1mYErDgmx9GxiYPQU4=
 			</data>
 		</dict>
 		<key>Resources/Server/_internal/libpython3.12.dylib</key>
@@ -91,7 +95,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			mGkRDvGOfIrcXxB9noa/zPxzDseCGaGK5QQoB1Cng+s=
+			47mEo+/sgGLQHz1AVLCFIfSqP3t30zOBFcGfw2Du7Qg=
 			</data>
 		</dict>
 		<key>Resources/Server/_internal/web/icon.png</key>
@@ -105,28 +109,35 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			7hjlKBQ0GoKVnLFZbwOLM9a39AaTpN9gYysMRnYdGkM=
+			Tib/uYZIp1v87oJnCUxHKtN8WBS6migEzR+POoyt/Vc=
 			</data>
 		</dict>
 		<key>Resources/Server/_internal/web/style.css</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			M5LgkWTGWrAVUzIyyFgQRGETtjNIJ5pY/9g09wcuZ5Q=
+			lnp3zLqdgOxVQ0gVODDlKHf9qWRgwiSEi0A/JxHgHq4=
+			</data>
+		</dict>
+		<key>Resources/THIRD_PARTY_NOTICES.md</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			+tfETF1FV0yLQ/B7t9jiH19vTtKU7aH7iQ1J5uE8p9w=
 			</data>
 		</dict>
 		<key>Resources/server.py</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			nx1o8dka7/7UA9kvWtqFKRxwFbyVfytkb2IyUqr9UpE=
+			jEfNmpZCtACoNORxeBstCZCHjLUH62r0OQRAgoGT/Gs=
 			</data>
 		</dict>
 		<key>Resources/web/app.js</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			mGkRDvGOfIrcXxB9noa/zPxzDseCGaGK5QQoB1Cng+s=
+			47mEo+/sgGLQHz1AVLCFIfSqP3t30zOBFcGfw2Du7Qg=
 			</data>
 		</dict>
 		<key>Resources/web/icon.png</key>
@@ -140,14 +151,14 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			7hjlKBQ0GoKVnLFZbwOLM9a39AaTpN9gYysMRnYdGkM=
+			Tib/uYZIp1v87oJnCUxHKtN8WBS6migEzR+POoyt/Vc=
 			</data>
 		</dict>
 		<key>Resources/web/style.css</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			M5LgkWTGWrAVUzIyyFgQRGETtjNIJ5pY/9g09wcuZ5Q=
+			lnp3zLqdgOxVQ0gVODDlKHf9qWRgwiSEi0A/JxHgHq4=
 			</data>
 		</dict>
 	</dict>

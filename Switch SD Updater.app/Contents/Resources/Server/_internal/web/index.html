@@ -26,6 +26,7 @@
 
     <nav class="pageNav" aria-label="Sections">
       <a href="#updater">Updater</a>
+      <a href="#rcm">RCM Injector</a>
       <a href="#backups">Backups</a>
     </nav>
 
@@ -40,6 +41,10 @@
           <div class="sdInfo" id="sdInfo">No SD card selected.</div>
         </div>
         <p class="hint">Select the mounted volume itself under <b>/Volumes</b>, not a folder inside it.</p>
+        <div class="macosCleanup">
+          <div><b>macOS metadata check</b><span>Scans the whole card and removes only Finder files: <code>.DS_Store</code> and <code>._*</code>. A restore backup is made if anything is found.</span></div>
+          <button class="ghost" id="macosCleanupBtn">Check SD card for macOS bugs</button>
+        </div>
       </section>
 
       <section class="card">
@@ -130,6 +135,48 @@
         <pre id="logBox">Waiting for an update…</pre>
       </section>
     </div>
+
+    <section class="rcmSection" id="rcm">
+      <div class="sectionIntro">
+        <div><span class="sectionKicker">RCM INJECTOR</span><h2>Launch a payload over USB</h2><p>Send Hekate, fusee, or your own payload to a compatible Switch already in RCM mode.</p></div>
+        <span class="rcmBadge" id="rcmBrowserStatus">Checking browser…</span>
+      </div>
+
+      <section class="card rcmCard">
+        <div class="sectionHead"><div><span class="step">1</span><h2>Choose a payload</h2></div></div>
+        <div class="sourcePicker rcmSourcePicker" role="radiogroup" aria-label="RCM payload source">
+          <label><input type="radio" name="rcmSource" value="hekate" checked><span>Hekate</span></label>
+          <label><input type="radio" name="rcmSource" value="fusee"><span>fusee</span></label>
+          <label><input type="radio" name="rcmSource" value="custom"><span>Custom .bin</span></label>
+        </div>
+        <div id="rcmHekatePanel" class="sourcePanel">
+          <label><span>Official Hekate payload</span><select id="rcmHekateAsset"><option value="">Loading Hekate releases…</option></select></label>
+        </div>
+        <div id="rcmFuseePanel" class="sourcePanel" hidden>
+          <label><span>Official Atmosphère fusee payload</span><select id="rcmFuseeAsset"><option value="">Loading Atmosphère releases…</option></select></label>
+        </div>
+        <div id="rcmCustomPanel" class="sourcePanel" hidden>
+          <div class="dropZone" data-rcm-upload><input id="rcmFileInput" type="file" accept=".bin,application/octet-stream" hidden><div class="dropIcon">BIN</div><div><b>Drop a payload here</b> or <button class="linkButton" id="rcmBrowse" type="button">choose a .bin file</button></div><small id="rcmFileStatus">No custom payload selected.</small></div>
+        </div>
+      </section>
+
+      <section class="card rcmCard">
+        <div class="sectionHead"><div><span class="step">2</span><h2>Connect and launch</h2></div></div>
+        <ol class="rcmInstructions">
+          <li>Put a compatible Switch into RCM mode. Its screen should remain black.</li>
+          <li>Connect it directly with a USB-C data cable.</li>
+          <li>Select the <b>APX</b> device in the browser permission prompt, then launch the payload.</li>
+        </ol>
+        <div class="rcmWarning" id="rcmBrowserWarning" hidden>WebUSB is unavailable in this browser. Open this app in Google Chrome or Microsoft Edge to use the RCM Injector.</div>
+        <button class="primary rcmLaunch" id="rcmLaunchBtn">Launch payload</button>
+      </section>
+
+      <section class="card rcmCard">
+        <div class="sectionHead"><div><span class="step">3</span><h2>Injector log</h2></div><button class="ghost" id="clearRcmLog">Clear</button></div>
+        <pre id="rcmLogBox">Ready. Choose a payload, connect the Switch in RCM mode, then launch.</pre>
+        <p class="rcmCredit">RCM communication is adapted from <a href="https://github.com/reubenjds/webrcm" target="_blank" rel="noreferrer">WebRCM</a> (MIT).</p>
+      </section>
+    </section>
 
     <section class="card backupsCard" id="backups">
       <div class="sectionHead">

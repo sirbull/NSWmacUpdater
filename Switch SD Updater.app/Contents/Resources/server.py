@@ -108,6 +108,45 @@ def github_releases(repo_input: str):
         })
     return {"repo": repo, "releases": result}
 
+def approved_rcm_payload_url(value: str) -> str:
+    """Allow only the official payload assets exposed by the Injector UI.
+
+    The local server proxies these downloads because GitHub release assets do
+    not reliably provide the CORS headers required by WebUSB's browser UI.
+    Keeping the allow-list here avoids turning this endpoint into a general
+    local network fetch proxy.
+    """
+    url = value.strip()
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme != "https" or parsed.netloc.lower() != "github.com":
+        raise ValueError("Only official GitHub payload release assets can be downloaded.")
+    path = urllib.parse.unquote(parsed.path)
+    hekate = re.fullmatch(
+        r"/CTCaer/hekate/releases/download/[^/]+/hekate_ctcaer_[^/]+\.bin", path, re.I
+    )
+    fusee = re.fullmatch(
+        r"/Atmosphere-NX/Atmosphere/releases/download/[^/]+/fusee\.bin", path, re.I
+    )
+    if not (hekate or fusee):
+        raise ValueError("That is not a supported official Hekate or fusee payload asset.")
+    return url
+
+def download_rcm_payload(url: str) -> bytes:
+    approved_url = approved_rcm_payload_url(url)
+    req = urllib.request.Request(
+        approved_url,
+        headers={"User-Agent": f"Switch-SD-Updater/{APP_VERSION}"},
+    )
+    max_size = 16 * 1024 * 1024
+    with urllib.request.urlopen(req, timeout=45) as response:
+        length = int(response.headers.get("Content-Length") or 0)
+        if length > max_size:
+            raise ValueError("The payload is unexpectedly large.")
+        payload = response.read(max_size + 1)
+    if not payload or len(payload) > max_size:
+        raise ValueError("The payload download is invalid or unexpectedly large.")
+    return payload
+
 def list_volumes():
     volumes = []
     volumes_dir = Path("/Volumes")
@@ -391,6 +430,66 @@ def extract_zip(zip_path: Path, stage: Path, jid: str, progress_start=20, progre
 def collect_stage_files(stage: Path):
     return [p for p in stage.rglob("*") if p.is_file()]
 
+def is_macos_metadata_file(name: str) -> bool:
+    """Return whether a filename is harmless Finder metadata on an SD card.
+
+    Keep this deliberately narrow. Files such as dot-prefixed configuration
+    files can be meaningful to homebrew, while Finder's .DS_Store and
+    AppleDouble (._*) sidecars contain only macOS metadata.
+    """
+    return name == ".DS_Store" or name.startswith("._")
+
+def find_macos_metadata_files(sd: Path, jid: str) -> list[Path]:
+    """Scan an SD card without following directory symlinks."""
+    matches = []
+    scanned = 0
+    for directory, _, filenames in os.walk(sd, followlinks=False):
+        for name in filenames:
+            scanned += 1
+            if is_macos_metadata_file(name):
+                matches.append(Path(directory) / name)
+            if scanned % 1000 == 0:
+                update_job(jid, log=f"Scanning for macOS metadata: {scanned:,} files checked.")
+    return matches
+
+def run_macos_metadata_cleanup(jid: str, sd_root: str):
+    if not install_lock.acquire(blocking=False):
+        update_job(jid, state="error", error="Another installation or restore is already running.", log="Stopped: the SD card is busy.")
+        return
+    backup_context = None
+    try:
+        update_job(jid, state="running", log="Scanning the SD card for Finder metadata.", percent=1)
+        sd = validate_sd_root(sd_root)
+        matches = find_macos_metadata_files(sd, jid)
+        if not matches:
+            update_job(jid, log="No .DS_Store or AppleDouble (._*) files were found. No changes were made.", percent=100, state="done")
+            return
+
+        backup_context = create_backup_context(sd, ["macOS metadata cleanup"], "metadata_cleanup")
+        update_job(jid, backup=str(backup_context["path"]), log=f"Found {len(matches)} macOS metadata file(s). Created a restore backup.", percent=8)
+        for index, target in enumerate(matches, start=1):
+            # Track the original before deletion so this cleanup is reversible.
+            record_before_change(target, sd, backup_context)
+            target.unlink()
+            if index == 1 or index % 50 == 0 or index == len(matches):
+                write_backup_metadata(backup_context)
+                update_job(
+                    jid,
+                    log=f"Removed macOS metadata: {target.relative_to(sd).as_posix()}",
+                    percent=progress_between(8, 96, index / len(matches)),
+                )
+        finish_backup(backup_context, "complete")
+        try:
+            os.sync()
+        except Exception:
+            pass
+        update_job(jid, log=f"Done. Removed {len(matches)} macOS metadata file(s). Eject the SD card in Finder before removing it.", percent=100, state="done")
+    except Exception as error:
+        finish_backup(backup_context, "incomplete")
+        update_job(jid, state="error", error=str(error), log=f"ERROR: {error}")
+    finally:
+        install_lock.release()
+
 def backup_and_copy(stage: Path, sd: Path, backup_context: dict | None, jid: str, label: str, progress_start=42, progress_end=88):
     files = collect_stage_files(stage)
     if not files:
@@ -422,7 +521,7 @@ def backup_and_copy(stage: Path, sd: Path, backup_context: dict | None, jid: str
         target = sd / top
         if target.is_dir():
             for noise in target.rglob("*"):
-                if noise.is_file() and (noise.name == ".DS_Store" or noise.name.startswith("._")):
+                if noise.is_file() and is_macos_metadata_file(noise.name):
                     try:
                         noise.unlink()
                         cleaned += 1
@@ -644,6 +743,15 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def send_binary(self, data: bytes, filename: str):
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Disposition", f'inline; filename="{filename}"')
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
     def read_json(self):
         length = int(self.headers.get("Content-Length", "0"))
         if length <= 0 or length > 1024 * 1024:
@@ -673,6 +781,13 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 repo = q.get("repo", [""])[0]
                 return self.send_json(github_releases(repo))
+            except Exception as e:
+                return self.send_json({"error": str(e)}, 400)
+        if path == "/api/rcm/payload":
+            try:
+                url = q.get("url", [""])[0]
+                payload = download_rcm_payload(url)
+                return self.send_binary(payload, Path(urllib.parse.urlparse(url).path).name)
             except Exception as e:
                 return self.send_json({"error": str(e)}, 400)
         if path.startswith("/api/jobs/"):
@@ -739,6 +854,16 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 return self.send_json({"error": str(e)}, 400)
 
+        if path == "/api/sd/macos-cleanup":
+            try:
+                body = self.read_json()
+                validate_sd_root(body.get("sd_root", ""))
+                jid = new_job("Check SD card for macOS metadata")
+                threading.Thread(target=run_macos_metadata_cleanup, args=(jid, body["sd_root"]), daemon=True).start()
+                return self.send_json({"ok": True, "job_id": jid})
+            except Exception as e:
+                return self.send_json({"error": str(e)}, 400)
+
         if path == "/api/backups/open":
             try:
                 BACKUP_ROOT.mkdir(parents=True, exist_ok=True)
@@ -795,7 +920,26 @@ class Handler(BaseHTTPRequestHandler):
 
 def open_browser(port: int):
     time.sleep(0.8)
-    webbrowser.open(f"http://{HOST}:{port}/")
+    url = f"http://{HOST}:{port}/"
+    # The RCM Injector needs WebUSB, which Safari does not implement. Prefer a
+    # Chromium browser while retaining the default-browser fallback for Macs
+    # without Chrome or Edge installed.
+    for browser in ("Google Chrome", "Microsoft Edge"):
+        try:
+            result = subprocess.run(
+                ["/usr/bin/open", "-a", browser, url],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=10,
+                check=False,
+            )
+            if result.returncode == 0:
+                app_log(f"Opened local UI in {browser}.")
+                return
+        except OSError:
+            pass
+    app_log("Chrome or Edge was unavailable; opening the local UI in the default browser.")
+    webbrowser.open(url)
 
 def create_server():
     last_error = None
