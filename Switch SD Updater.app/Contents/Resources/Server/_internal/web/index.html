@@ -26,12 +26,13 @@
 
     <nav class="pageNav" aria-label="Main navigation">
       <a href="#updater" data-page-link="updater">Updater</a>
+      <a href="#cleaner" data-page-link="cleaner">Clean SD card</a>
       <a href="#homebrew" data-page-link="homebrew">Homebrew apps</a>
       <a href="#rcm" data-page-link="rcm">RCM Injector</a>
       <a href="#backups" data-page-link="backups">Backups</a>
     </nav>
 
-    <section class="card volumeCard" data-page-utility data-pages="updater,homebrew,backups">
+    <section class="card volumeCard" data-page-utility data-pages="updater,cleaner,homebrew,backups">
       <div class="sectionHead">
         <div><span class="step">1</span><h2>Select your SD card</h2></div>
         <button class="ghost" id="refreshVolumes">Refresh volumes</button>
@@ -41,10 +42,6 @@
         <div class="sdInfo" id="sdInfo">No SD card selected.</div>
       </div>
       <p class="hint">Select the mounted volume itself under <b>/Volumes</b>, not a folder inside it.</p>
-      <div class="macosCleanup" data-page-only="updater">
-        <div><b>macOS metadata check</b><span>Scans the whole card and removes only Finder files: <code>.DS_Store</code> and <code>._*</code>. A restore backup is made if anything is found.</span></div>
-        <button class="ghost" id="macosCleanupBtn">Check SD card for macOS bugs</button>
-      </div>
     </section>
 
     <div class="appPage" id="updater" data-page="updater">
@@ -116,6 +113,17 @@
       </section>
 
     </div>
+
+    <section class="appPage" id="cleaner" data-page="cleaner" hidden>
+      <div class="sectionIntro">
+        <div><span class="sectionKicker">FULL SD-CARD SCAN</span><h2>Clean macOS files from the SD card</h2><p>Scan the entire selected SD card for Finder metadata that can create clutter or compatibility problems when the card is used in a Switch.</p></div>
+      </div>
+      <section class="card actionCard">
+        <div class="sectionHead"><div><span class="step">2</span><h2>Scan and clean</h2></div></div>
+        <div class="safeCopyNotice"><b>What this changes:</b> the scan covers every folder on the selected SD card and removes only <code>.DS_Store</code> and AppleDouble files beginning with <code>._</code>. It does not remove games, save data, homebrew files, or other regular files. If files are found, a restorable backup is created first.</div>
+        <button class="primary" id="macosCleanupBtn">Scan and clean whole SD card</button>
+      </section>
+    </section>
 
     <section class="appPage homebrewSection" id="homebrew" data-page="homebrew" hidden>
       <div class="sectionIntro">
@@ -203,7 +211,7 @@
       <div class="backupList" id="backupList"><div class="emptyState">Loading backups…</div></div>
     </section>
 
-    <section class="card progressCard" data-page-utility data-pages="updater,homebrew" hidden>
+    <section class="card progressCard" data-page-utility data-pages="updater,cleaner,homebrew" hidden>
       <div class="sectionHead"><div><span class="step">4</span><h2>Status</h2></div><span class="jobState idle" id="jobState">Ready</span></div>
       <div class="progressTrack"><div id="progressBar"></div></div>
       <div class="progressMeta"><span id="progressText">0%</span><span id="backupText"></span></div>
@@ -224,6 +232,16 @@
         <button value="without" class="dangerGhost">Install without backup</button>
         <button value="backup" class="primary compactPrimary">Install with backup</button>
       </div>
+    </form>
+  </dialog>
+
+  <dialog id="appDialog">
+    <form method="dialog" class="dialogCard" id="appDialogForm">
+      <div class="dialogIcon" id="appDialogIcon">i</div>
+      <h2 id="appDialogTitle">Notice</h2>
+      <p id="appDialogMessage"></p>
+      <label class="dialogInput" id="appDialogInputWrap" hidden><span id="appDialogInputLabel">Name</span><input id="appDialogInput" type="text" autocomplete="off"></label>
+      <div class="dialogActions" id="appDialogActions"></div>
     </form>
   </dialog>
 

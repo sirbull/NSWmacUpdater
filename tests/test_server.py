@@ -142,6 +142,7 @@ class MacosMetadataCleanupTests(unittest.TestCase):
             self.assertEqual((sd / "atmosphere" / "contents" / "exosphere.ini").read_bytes(), b"keep")
             self.assertEqual(server.jobs[job_id]["state"], "done")
             self.assertEqual(server.jobs[restore_job_id]["state"], "done")
+            self.assertEqual(server.jobs[job_id]["result"], {"removed_metadata_files": 2})
             self.assertEqual(metadata["reason"], "metadata_cleanup")
             self.assertEqual({item["path"] for item in metadata["items"]}, {".DS_Store", "atmosphere/contents/._exosphere.ini"})
 
@@ -160,6 +161,7 @@ class MacosMetadataCleanupTests(unittest.TestCase):
             self.assertEqual((sd / ".switch-config").read_text(encoding="utf-8"), "keep")
             self.assertEqual(list(backup_root.iterdir()), [])
             self.assertEqual(server.jobs[job_id]["state"], "done")
+            self.assertEqual(server.jobs[job_id]["result"], {"removed_metadata_files": 0})
 
 
 class HomebrewTests(unittest.TestCase):

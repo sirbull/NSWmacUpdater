@@ -351,10 +351,11 @@ def new_job(label: str):
             "created": time.time(),
             "backup": "",
             "error": "",
+            "result": {},
         }
     return jid
 
-def update_job(jid: str, *, log=None, percent=None, state=None, backup=None, error=None):
+def update_job(jid: str, *, log=None, percent=None, state=None, backup=None, error=None, result=None):
     with jobs_lock:
         j = jobs[jid]
         if log is not None:
@@ -371,6 +372,8 @@ def update_job(jid: str, *, log=None, percent=None, state=None, backup=None, err
             j["backup"] = backup
         if error is not None:
             j["error"] = error
+        if result is not None:
+            j["result"] = result
 
 def progress_between(start: float, end: float, fraction: float) -> int:
     return int(start + (end - start) * max(0.0, min(1.0, fraction)))
@@ -469,7 +472,13 @@ def run_macos_metadata_cleanup(jid: str, sd_root: str):
         sd = validate_sd_root(sd_root)
         matches = find_macos_metadata_files(sd, jid)
         if not matches:
-            update_job(jid, log="No .DS_Store or AppleDouble (._*) files were found. No changes were made.", percent=100, state="done")
+            update_job(
+                jid,
+                log="Scan complete. Removed 0 macOS metadata files; no changes were needed.",
+                percent=100,
+                state="done",
+                result={"removed_metadata_files": 0},
+            )
             return
 
         backup_context = create_backup_context(sd, ["macOS metadata cleanup"], "metadata_cleanup")
@@ -490,7 +499,13 @@ def run_macos_metadata_cleanup(jid: str, sd_root: str):
             os.sync()
         except Exception:
             pass
-        update_job(jid, log=f"Done. Removed {len(matches)} macOS metadata file(s). Eject the SD card in Finder before removing it.", percent=100, state="done")
+        update_job(
+            jid,
+            log=f"Scan complete. Removed {len(matches)} macOS metadata file(s). Eject the SD card in Finder before removing it.",
+            percent=100,
+            state="done",
+            result={"removed_metadata_files": len(matches)},
+        )
     except Exception as error:
         finish_backup(backup_context, "incomplete")
         update_job(jid, state="error", error=str(error), log=f"ERROR: {error}")

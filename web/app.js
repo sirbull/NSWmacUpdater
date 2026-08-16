@@ -5,14 +5,15 @@ let homebrewData = null;
 const uploads = {atmosphere:null, hekate:null, sigpatches:null, firmware:null, homebrew:null};
 let activeJob = null;
 let jobPurpose = "update";
-const pageNames = new Set(["updater", "homebrew", "rcm", "backups"]);
+const pageNames = new Set(["updater", "cleaner", "homebrew", "rcm", "backups"]);
 const pageDescriptions={
   updater:"Update your Nintendo Switch SD card without Finder metadata. Existing files that are not part of an update package are always preserved.",
+  cleaner:"Scan the entire selected SD card and remove only macOS Finder metadata that can cause compatibility problems.",
   homebrew:"Install a Homebrew ZIP or NRO on your SD card without mixing it into a full system update.",
   rcm:"Launch Hekate, fusee, or another payload to a compatible Switch that is already in RCM mode.",
   backups:"Review, restore, rename, or remove the backups created while updating your SD card."
 };
-const pageTitles={updater:"Updater",homebrew:"Homebrew apps",rcm:"RCM Injector",backups:"Backups"};
+const pageTitles={updater:"Updater",cleaner:"Clean SD card",homebrew:"Homebrew apps",rcm:"RCM Injector",backups:"Backups"};
 
 function escapeHtml(value){
   return String(value).replace(/[&<>'"]/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;","'":"&#39;",'"':"&quot;"})[char]);
@@ -34,6 +35,30 @@ function jsonOptions(body,method="POST"){
 }
 function setState(text,cls="idle"){$("jobState").textContent=text;$("jobState").className=`jobState ${cls}`}
 function updateProgress(percent){$("progressBar").style.width=`${percent}%`;$("progressText").textContent=`${percent}%`}
+
+function showAppDialog({title="Notice",message="",icon="i",input=null,actions=[{value:"ok",label:"OK",className:"primary compactPrimary"}]}){
+  const dialog=$("appDialog");const inputWrap=$("appDialogInputWrap");const inputElement=$("appDialogInput");const actionArea=$("appDialogActions");
+  $("appDialogTitle").textContent=title;$("appDialogMessage").textContent=message;$("appDialogIcon").textContent=icon;
+  inputWrap.hidden=!input;
+  if(input){$("appDialogInputLabel").textContent=input.label||"Value";inputElement.value=input.value||"";inputElement.placeholder=input.placeholder||""}
+  actionArea.innerHTML="";
+  for(const action of actions){const button=document.createElement("button");button.value=action.value;button.textContent=action.label;button.className=action.className||"ghost";actionArea.appendChild(button)}
+  return new Promise(resolve=>{
+    dialog.returnValue="";
+    dialog.addEventListener("close",()=>resolve({value:dialog.returnValue,text:inputElement.value}),{once:true});
+    dialog.showModal();
+    if(input)setTimeout(()=>{inputElement.focus();inputElement.select()},0);
+  });
+}
+async function showMessage(message,title="Notice"){await showAppDialog({title,message,icon:"i"})}
+async function askConfirmation({title,message,confirmLabel="Continue",danger=false}){
+  const response=await showAppDialog({title,message,icon:danger?"!":"?",actions:[{value:"cancel",label:"Cancel",className:"ghost"},{value:"confirm",label:confirmLabel,className:danger?"dangerGhost":"primary compactPrimary"}]});
+  return response.value==="confirm";
+}
+async function askForText({title,message,label,value,submitLabel}){
+  const response=await showAppDialog({title,message,icon:"✎",input:{label,value},actions:[{value:"cancel",label:"Cancel",className:"ghost"},{value:"confirm",label:submitLabel,className:"primary compactPrimary"}]});
+  return response.value==="confirm"?response.text:null;
+}
 
 function currentPage(){
   const page=location.hash.replace(/^#/,"");
@@ -87,7 +112,7 @@ async function loadVolumes(){
       if(likely)select.value=likely.value;
     }
     updateSdInfo();
-  }catch(error){alert(`Could not list mounted volumes: ${error.message}`)}
+  }catch(error){await showMessage(`Could not list mounted volumes: ${error.message}`,"Could not refresh volumes")}
 }
 
 function fillReleaseSelect(data,releaseId,assetId,kind,extensions=[".zip"]){
@@ -119,7 +144,7 @@ async function loadReleases(kind){
     if(kind==="atmosphere")atmosData=data;else if(kind==="hekate")hekateData=data;else homebrewData=data;
     fillReleaseSelect(data,config.release,config.asset,kind,config.extensions);
     if(kind==="atmosphere"||kind==="hekate")populateRcmPayloadChoices();
-  }catch(error){alert(error.message)}finally{button.disabled=false;button.textContent="Load releases"}
+  }catch(error){await showMessage(error.message,"Could not load releases")}finally{button.disabled=false;button.textContent="Load releases"}
 }
 
 function uploadElements(kind){
@@ -136,12 +161,12 @@ async function uploadFile(kind,file){
   if(!file)return;
   const elements=uploadElements(kind);
   const allowed=kind==="homebrew"?/\.(zip|nro)$/i:/\.zip$/i;
-  if(!allowed.test(file.name)){alert(kind==="homebrew"?"Choose a ZIP or NRO file.":"Choose a ZIP file.");return}
+  if(!allowed.test(file.name)){await showMessage(kind==="homebrew"?"Choose a ZIP or NRO file.":"Choose a ZIP file.","Unsupported file");return}
   elements.status.textContent=`Uploading ${file.name}…`;if(elements.enabled)elements.enabled.checked=true;
   try{
     const data=await api(`/api/upload?name=${encodeURIComponent(file.name)}`,{method:"POST",headers:{"Content-Type":"application/octet-stream"},body:await file.arrayBuffer()});
     uploads[kind]=data;elements.status.textContent=`${data.filename} • ${fmtBytes(data.size)} • SHA-256 ${data.sha256.slice(0,12)}…`;
-  }catch(error){uploads[kind]=null;elements.status.textContent=`Error: ${error.message}`;alert(error.message)}
+  }catch(error){uploads[kind]=null;elements.status.textContent=`Error: ${error.message}`;await showMessage(error.message,"Upload failed")}
 }
 function initDropZones(){
   document.querySelectorAll(".dropZone[data-upload-kind]").forEach(zone=>{
@@ -206,27 +231,27 @@ async function askBackupChoice(packages,sd){
   return new Promise(resolve=>dialog.addEventListener("close",()=>resolve(dialog.returnValue),{once:true}));
 }
 async function startInstall(){
-  const sd=$("sdSelect").value;if(!sd){alert("Select an SD card first.");return}
-  let packages;try{packages=collectPackages()}catch(error){alert(error.message);return}
-  if(!packages.length){alert("Select at least one package.");return}
+  const sd=$("sdSelect").value;if(!sd){await showMessage("Select an SD card first.","SD card required");return}
+  let packages;try{packages=collectPackages()}catch(error){await showMessage(error.message,"Package required");return}
+  if(!packages.length){await showMessage("Select at least one package.","Package required");return}
   const choice=await askBackupChoice(packages,sd);if(choice==="cancel"||!choice)return;
   await submitJob("/api/install",{sd_root:sd,packages,create_backup:choice==="backup"},"update");
 }
 async function startHomebrewInstall(){
-  const sd=$("sdSelect").value;if(!sd){alert("Select an SD card first.");return}
-  let pkg;try{pkg=homebrewPackage()}catch(error){alert(error.message);return}
+  const sd=$("sdSelect").value;if(!sd){await showMessage("Select an SD card first.","SD card required");return}
+  let pkg;try{pkg=homebrewPackage()}catch(error){await showMessage(error.message,"Homebrew app required");return}
   const choice=await askBackupChoice([pkg],sd);if(choice==="cancel"||!choice)return;
   await submitJob("/api/install",{sd_root:sd,packages:[pkg],create_backup:choice==="backup"},"homebrew");
 }
 async function startMacosCleanup(){
-  const sd=$("sdSelect").value;if(!sd){alert("Select an SD card first.");return}
-  if(!confirm(`Check all files on:\n${sd}\n\nThis removes only Finder metadata files (.DS_Store and ._*). A restore backup is created only if files are found.`))return;
+  const sd=$("sdSelect").value;if(!sd){await showMessage("Select an SD card first.","SD card required");return}
+  if(!await askConfirmation({title:"Scan and clean this SD card?",message:`Every folder on ${sd} will be scanned. Only Finder metadata files (.DS_Store and ._*) are removed; games, save data, and other regular files are left untouched. A restorable backup is created only if metadata files are found.`,confirmLabel:"Scan and clean"}))return;
   await submitJob("/api/sd/macos-cleanup",{sd_root:sd},"macos_cleanup");
 }
 async function submitJob(url,body,purpose){
   $("installBtn").disabled=true;$("installHomebrewBtn").disabled=true;$("macosCleanupBtn").disabled=true;$("logBox").textContent="Starting…";updateProgress(0);setState("Starting","running");$("backupText").textContent="";
-  try{const data=await api(url,jsonOptions(body));activeJob=data.job_id;jobPurpose=purpose;location.hash=purpose==="homebrew"?"homebrew":"updater";pollJob()}
-  catch(error){setState("Error","error");$("logBox").textContent+=`\nERROR: ${error.message}`;$("installBtn").disabled=false;$("installHomebrewBtn").disabled=false;$("macosCleanupBtn").disabled=false}
+  try{const data=await api(url,jsonOptions(body));activeJob=data.job_id;jobPurpose=purpose;location.hash=purpose==="homebrew"?"homebrew":purpose==="macos_cleanup"?"cleaner":"updater";pollJob()}
+  catch(error){setState("Error","error");$("logBox").textContent+=`\nERROR: ${error.message}`;$("installBtn").disabled=false;$("installHomebrewBtn").disabled=false;$("macosCleanupBtn").disabled=false;await showMessage(error.message,"Operation could not start")}
 }
 async function pollJob(){
   if(!activeJob)return;
@@ -234,9 +259,10 @@ async function pollJob(){
     const job=await api(`/api/jobs/${activeJob}`);updateProgress(job.percent||0);$("logBox").textContent=(job.logs||[]).join("\n")||"Waiting…";$("logBox").scrollTop=$("logBox").scrollHeight;$("backupText").textContent=job.backup?`Backup: ${job.backup}`:"";
     if(job.state==="done"){
       setState("Done","done");$("installBtn").disabled=false;$("installHomebrewBtn").disabled=false;$("macosCleanupBtn").disabled=false;activeJob=null;await loadBackups();
-      alert(jobPurpose==="restore"?"Backup restored. A safety backup was created before the restore.":jobPurpose==="macos_cleanup"?"macOS metadata check complete. Eject the SD card in Finder before removing it.":jobPurpose==="homebrew"?"Homebrew app installed. Eject the SD card in Finder before removing it.":"Update complete. Eject the SD card in Finder before removing it.");return;
+      const removed=job.result?.removed_metadata_files;
+      await showMessage(jobPurpose==="restore"?"Backup restored. A safety backup was created before the restore.":jobPurpose==="macos_cleanup"?`SD-card scan complete. Removed ${removed??0} macOS metadata file${removed===1?"":"s"}. Eject the SD card in Finder before removing it.`:jobPurpose==="homebrew"?"Homebrew app installed. Eject the SD card in Finder before removing it.":"Update complete. Eject the SD card in Finder before removing it.","Operation complete");return;
     }
-    if(job.state==="error"){setState("Error","error");$("installBtn").disabled=false;$("installHomebrewBtn").disabled=false;$("macosCleanupBtn").disabled=false;activeJob=null;await loadBackups();alert(`The operation stopped:\n${job.error}`);return}
+    if(job.state==="error"){setState("Error","error");$("installBtn").disabled=false;$("installHomebrewBtn").disabled=false;$("macosCleanupBtn").disabled=false;activeJob=null;await loadBackups();await showMessage(`The operation stopped:\n${job.error}`,"Operation stopped");return}
     setState(job.state==="queued"?"Queued":"Working…","running");setTimeout(pollJob,650);
   }catch(error){setState("Connection error","error");$("logBox").textContent+=`\nCould not read status: ${error.message}`;setTimeout(pollJob,1500)}
 }
@@ -259,20 +285,20 @@ async function backupAction(event){
   const card=button.closest(".backupItem");const id=card.dataset.id;const name=card.querySelector(".backupName").textContent;const action=button.dataset.action;
   try{
     if(action==="rename"){
-      const next=prompt("Enter a new backup name:",name);if(next===null||next.trim()===name)return;await api(`/api/backups/${encodeURIComponent(id)}/rename`,jsonOptions({name:next.trim()}));await loadBackups();
+      const next=await askForText({title:"Rename backup",message:"Choose a descriptive name for this backup.",label:"Backup name",value:name,submitLabel:"Save name"});if(next===null||next.trim()===name)return;await api(`/api/backups/${encodeURIComponent(id)}/rename`,jsonOptions({name:next.trim()}));await loadBackups();
     }else if(action==="delete"){
-      if(!confirm(`Permanently delete the backup “${name}”?\n\nThis cannot be undone.`))return;await api(`/api/backups/${encodeURIComponent(id)}`,{method:"DELETE"});await loadBackups();
+      if(!await askConfirmation({title:"Delete backup?",message:`Permanently delete the backup “${name}”? This cannot be undone.`,confirmLabel:"Delete backup",danger:true}))return;await api(`/api/backups/${encodeURIComponent(id)}`,{method:"DELETE"});await loadBackups();
     }else{
-      const sd=$("sdSelect").value;if(!sd){alert("Select the SD card you want to restore to first.");return}
-      if(!confirm(`Restore “${name}” to:\n${sd}\n\nFiles replaced by the update will be restored, and files introduced by that update will be removed. A safety backup of the current state will be created first.`))return;
+      const sd=$("sdSelect").value;if(!sd){await showMessage("Select the SD card you want to restore to first.","SD card required");return}
+      if(!await askConfirmation({title:"Restore backup?",message:`Restore “${name}” to ${sd}? Files replaced by the update will be restored, and files introduced by that update will be removed. A safety backup of the current state will be created first.`,confirmLabel:"Restore backup"}))return;
       await submitJob(`/api/backups/${encodeURIComponent(id)}/restore`,{sd_root:sd},"restore");
     }
-  }catch(error){alert(error.message)}
+  }catch(error){await showMessage(error.message,"Backup action failed")}
 }
-async function openBackups(){try{await api("/api/backups/open",{method:"POST"})}catch(error){alert(error.message)}}
+async function openBackups(){try{await api("/api/backups/open",{method:"POST"})}catch(error){await showMessage(error.message,"Could not open backups")}}
 async function quitApp(){
-  if(activeJob){alert("Wait for the current operation to finish before quitting.");return}if(!confirm("Quit Switch SD Updater?"))return;
-  try{await api("/api/shutdown",{method:"POST"});setState("Stopped","idle");$("healthDot").style.background="var(--muted)";$("healthText").textContent="server stopped";$("quitBtn").disabled=true;$("installBtn").disabled=true;$("installHomebrewBtn").disabled=true}catch(error){alert(`Could not quit the app: ${error.message}`)}
+  if(activeJob){await showMessage("Wait for the current operation to finish before quitting.","Operation in progress");return}if(!await askConfirmation({title:"Quit Switch SD Updater?",message:"The local server will stop and this browser page will no longer be available.",confirmLabel:"Quit app",danger:true}))return;
+  try{await api("/api/shutdown",{method:"POST"});setState("Stopped","idle");$("healthDot").style.background="var(--muted)";$("healthText").textContent="server stopped";$("quitBtn").disabled=true;$("installBtn").disabled=true;$("installHomebrewBtn").disabled=true;$("macosCleanupBtn").disabled=true}catch(error){await showMessage(`Could not quit the app: ${error.message}`,"Could not quit")}
 }
 
 // RCM Injector. The payload construction and USB sequence are adapted from
@@ -328,8 +354,8 @@ function updateRcmSourcePanels(){
 }
 function setRcmCustomFile(file){
   if(!file)return;
-  if(!/\.bin$/i.test(file.name)){alert("Choose a .bin payload file.");return}
-  if(file.size>16*1024*1024){alert("The payload is larger than 16 MB.");return}
+  if(!/\.bin$/i.test(file.name)){void showMessage("Choose a .bin payload file.","Unsupported file");return}
+  if(file.size>16*1024*1024){void showMessage("The payload is larger than 16 MB.","Payload too large");return}
   rcmCustomFile=file;$("rcmFileStatus").textContent=`${file.name} • ${fmtBytes(file.size)}`;document.querySelector('input[name="rcmSource"][value="custom"]').checked=true;updateRcmSourcePanels();
 }
 async function selectedRcmPayload(){
