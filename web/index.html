@@ -15,7 +15,7 @@
         <div>
           <div class="eyebrow">LOCAL • SAFE • macOS</div>
           <h1>Switch SD Updater</h1>
-          <p>Update your Nintendo Switch SD card without Finder metadata. Existing files that are not part of an update package are always preserved.</p>
+          <p id="pageDescription">Update your Nintendo Switch SD card without Finder metadata. Existing files that are not part of an update package are always preserved.</p>
         </div>
       </div>
       <div class="heroActions">
@@ -24,29 +24,30 @@
       </div>
     </header>
 
-    <nav class="pageNav" aria-label="Sections">
-      <a href="#updater">Updater</a>
-      <a href="#rcm">RCM Injector</a>
-      <a href="#backups">Backups</a>
+    <nav class="pageNav" aria-label="Main navigation">
+      <a href="#updater" data-page-link="updater">Updater</a>
+      <a href="#homebrew" data-page-link="homebrew">Homebrew apps</a>
+      <a href="#rcm" data-page-link="rcm">RCM Injector</a>
+      <a href="#backups" data-page-link="backups">Backups</a>
     </nav>
 
-    <div id="updater">
-      <section class="card">
-        <div class="sectionHead">
-          <div><span class="step">1</span><h2>Select your SD card</h2></div>
-          <button class="ghost" id="refreshVolumes">Refresh volumes</button>
-        </div>
-        <div class="grid2">
-          <label><span>Mounted volume</span><select id="sdSelect"></select></label>
-          <div class="sdInfo" id="sdInfo">No SD card selected.</div>
-        </div>
-        <p class="hint">Select the mounted volume itself under <b>/Volumes</b>, not a folder inside it.</p>
-        <div class="macosCleanup">
-          <div><b>macOS metadata check</b><span>Scans the whole card and removes only Finder files: <code>.DS_Store</code> and <code>._*</code>. A restore backup is made if anything is found.</span></div>
-          <button class="ghost" id="macosCleanupBtn">Check SD card for macOS bugs</button>
-        </div>
-      </section>
+    <section class="card volumeCard" data-page-utility data-pages="updater,homebrew,backups">
+      <div class="sectionHead">
+        <div><span class="step">1</span><h2>Select your SD card</h2></div>
+        <button class="ghost" id="refreshVolumes">Refresh volumes</button>
+      </div>
+      <div class="grid2">
+        <label><span>Mounted volume</span><select id="sdSelect"></select></label>
+        <div class="sdInfo" id="sdInfo">No SD card selected.</div>
+      </div>
+      <p class="hint">Select the mounted volume itself under <b>/Volumes</b>, not a folder inside it.</p>
+      <div class="macosCleanup" data-page-only="updater">
+        <div><b>macOS metadata check</b><span>Scans the whole card and removes only Finder files: <code>.DS_Store</code> and <code>._*</code>. A restore backup is made if anything is found.</span></div>
+        <button class="ghost" id="macosCleanupBtn">Check SD card for macOS bugs</button>
+      </div>
+    </section>
 
+    <div class="appPage" id="updater" data-page="updater">
       <section class="card">
         <div class="sectionHead"><div><span class="step">2</span><h2>Choose packages</h2></div></div>
 
@@ -97,11 +98,25 @@
           <div class="dropZone" data-upload-kind="sigpatches"><input id="sigpatchesZipInput" type="file" accept=".zip,application/zip" hidden><div class="dropIcon">ZIP</div><div><b>Drop a sigpatches ZIP here</b> or <button class="linkButton" data-browse="sigpatches" type="button">choose a file</button></div><small id="sigpatchesUploadStatus">No file selected.</small></div>
         </div>
 
+      </section>
+
+      <section class="card actionCard">
+        <div class="sectionHead"><div><span class="step">3</span><h2>Install</h2></div></div>
+        <div class="safeCopyNotice"><b>Additive updates:</b> only files contained in a selected package are added or replaced. Other files already present in <code>bootloader</code>, <code>switch</code>, or any other folder are not deleted.</div>
+        <button class="primary" id="installBtn">Review and start update</button>
+      </section>
+
+    </div>
+
+    <section class="appPage homebrewSection" id="homebrew" data-page="homebrew" hidden>
+      <div class="sectionIntro">
+        <div><span class="sectionKicker">HOMEBREW APPS</span><h2>Install one app at a time</h2><p>Install a Homebrew ZIP or NRO from a GitHub release, a direct HTTPS link, or a local file.</p></div>
+        <span class="rcmBadge">ZIP or NRO</span>
+      </div>
+      <section class="card">
+        <div class="sectionHead"><div><span class="step">2</span><h2>Choose an app</h2></div></div>
         <div class="package homebrewPackage" id="homebrewPackage">
-          <div class="packageTitle">
-            <label class="checkrow"><input type="checkbox" id="useHomebrew"><span><b>Homebrew app</b><small>Install from GitHub, a direct URL, or a local file</small></span></label>
-            <span class="badge blueBadge">ZIP or NRO</span>
-          </div>
+          <div class="packageTitle"><div class="packageLabel"><b>Homebrew app</b><small>Install from GitHub, a direct URL, or a local file</small></div><span class="badge blueBadge">ZIP or NRO</span></div>
           <div class="sourcePicker" role="radiogroup" aria-label="Homebrew source">
             <label><input type="radio" name="homebrewSource" value="github" checked><span>GitHub URL</span></label>
             <label><input type="radio" name="homebrewSource" value="direct"><span>Direct URL</span></label>
@@ -121,22 +136,14 @@
           <p class="hint">NRO files are installed to <code>switch/app-name/file.nro</code>. ZIP files keep their own folder structure.</p>
         </div>
       </section>
-
       <section class="card actionCard">
-        <div class="sectionHead"><div><span class="step">3</span><h2>Install</h2></div></div>
-        <div class="safeCopyNotice"><b>Additive updates:</b> only files contained in a selected package are added or replaced. Other files already present in <code>bootloader</code>, <code>switch</code>, or any other folder are not deleted.</div>
-        <button class="primary" id="installBtn">Review and start update</button>
+        <div class="sectionHead"><div><span class="step">3</span><h2>Install app</h2></div></div>
+        <div class="safeCopyNotice"><b>Single-app install:</b> only files from the selected Homebrew package are added or replaced. Other files on the SD card stay untouched.</div>
+        <button class="primary" id="installHomebrewBtn">Review and install app</button>
       </section>
+    </section>
 
-      <section class="card progressCard">
-        <div class="sectionHead"><div><span class="step">4</span><h2>Status</h2></div><span class="jobState idle" id="jobState">Ready</span></div>
-        <div class="progressTrack"><div id="progressBar"></div></div>
-        <div class="progressMeta"><span id="progressText">0%</span><span id="backupText"></span></div>
-        <pre id="logBox">Waiting for an update…</pre>
-      </section>
-    </div>
-
-    <section class="rcmSection" id="rcm">
+    <section class="appPage rcmSection" id="rcm" data-page="rcm" hidden>
       <div class="sectionIntro">
         <div><span class="sectionKicker">RCM INJECTOR</span><h2>Launch a payload over USB</h2><p>Send Hekate, fusee, or your own payload to a compatible Switch already in RCM mode.</p></div>
         <span class="rcmBadge" id="rcmBrowserStatus">Checking browser…</span>
@@ -178,13 +185,20 @@
       </section>
     </section>
 
-    <section class="card backupsCard" id="backups">
+    <section class="appPage card backupsCard" id="backups" data-page="backups" hidden>
       <div class="sectionHead">
         <div><span class="backupMark">↶</span><div><h2>Backups</h2><p class="sectionSub">Rename, restore, or remove update backups.</p></div></div>
         <div class="buttonGroup"><button class="ghost" id="openBackups">Open in Finder</button><button class="ghost" id="refreshBackups">Refresh</button></div>
       </div>
       <div class="backupFolder" id="backupFolder"></div>
       <div class="backupList" id="backupList"><div class="emptyState">Loading backups…</div></div>
+    </section>
+
+    <section class="card progressCard" data-page-utility data-pages="updater,homebrew" hidden>
+      <div class="sectionHead"><div><span class="step">4</span><h2>Status</h2></div><span class="jobState idle" id="jobState">Ready</span></div>
+      <div class="progressTrack"><div id="progressBar"></div></div>
+      <div class="progressMeta"><span id="progressText">0%</span><span id="backupText"></span></div>
+      <pre id="logBox">Waiting for an update…</pre>
     </section>
 
     <footer>Runs locally on <code>127.0.0.1</code>. Network access is only used for release information or files you explicitly request.</footer>

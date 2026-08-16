@@ -5,6 +5,14 @@ let homebrewData = null;
 const uploads = {atmosphere:null, hekate:null, sigpatches:null, homebrew:null};
 let activeJob = null;
 let jobPurpose = "update";
+const pageNames = new Set(["updater", "homebrew", "rcm", "backups"]);
+const pageDescriptions={
+  updater:"Update your Nintendo Switch SD card without Finder metadata. Existing files that are not part of an update package are always preserved.",
+  homebrew:"Install a Homebrew ZIP or NRO on your SD card without mixing it into a full system update.",
+  rcm:"Launch Hekate, fusee, or another payload to a compatible Switch that is already in RCM mode.",
+  backups:"Review, restore, rename, or remove the backups created while updating your SD card."
+};
+const pageTitles={updater:"Updater",homebrew:"Homebrew apps",rcm:"RCM Injector",backups:"Backups"};
 
 function escapeHtml(value){
   return String(value).replace(/[&<>'"]/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;","'":"&#39;",'"':"&quot;"})[char]);
@@ -26,6 +34,24 @@ function jsonOptions(body,method="POST"){
 }
 function setState(text,cls="idle"){$("jobState").textContent=text;$("jobState").className=`jobState ${cls}`}
 function updateProgress(percent){$("progressBar").style.width=`${percent}%`;$("progressText").textContent=`${percent}%`}
+
+function currentPage(){
+  const page=location.hash.replace(/^#/,"");
+  return pageNames.has(page)?page:"updater";
+}
+function showCurrentPage(){
+  const page=currentPage();
+  document.querySelectorAll("[data-page]").forEach(section=>section.hidden=section.dataset.page!==page);
+  document.querySelectorAll("[data-page-utility]").forEach(section=>section.hidden=!section.dataset.pages.split(",").includes(page));
+  document.querySelectorAll("[data-page-only]").forEach(section=>section.hidden=section.dataset.pageOnly!==page);
+  $("pageDescription").textContent=pageDescriptions[page];
+  document.title=`${pageTitles[page]} · Switch SD Updater`;
+  document.querySelectorAll("[data-page-link]").forEach(link=>{
+    const active=link.dataset.pageLink===page;
+    link.classList.toggle("active",active);
+    if(active)link.setAttribute("aria-current","page");else link.removeAttribute("aria-current");
+  });
+}
 
 function currentVolume(){
   const option=$("sdSelect").selectedOptions[0];
@@ -101,7 +127,7 @@ function uploadElements(kind){
     atmosphere:["atmosZipInput","atmosUploadStatus","useAtmos"],
     hekate:["hekateZipInput","hekateUploadStatus","useHekate"],
     sigpatches:["sigpatchesZipInput","sigpatchesUploadStatus","useSigpatches"],
-    homebrew:["homebrewFileInput","homebrewUploadStatus","useHomebrew"]
+    homebrew:["homebrewFileInput","homebrewUploadStatus"]
   };
   const [input,status,enabled]=map[kind];return{input:$(input),status:$(status),enabled:$(enabled)};
 }
@@ -110,7 +136,7 @@ async function uploadFile(kind,file){
   const elements=uploadElements(kind);
   const allowed=kind==="homebrew"?/\.(zip|nro)$/i:/\.zip$/i;
   if(!allowed.test(file.name)){alert(kind==="homebrew"?"Choose a ZIP or NRO file.":"Choose a ZIP file.");return}
-  elements.status.textContent=`Uploading ${file.name}…`;elements.enabled.checked=true;
+  elements.status.textContent=`Uploading ${file.name}…`;if(elements.enabled)elements.enabled.checked=true;
   try{
     const data=await api(`/api/upload?name=${encodeURIComponent(file.name)}`,{method:"POST",headers:{"Content-Type":"application/octet-stream"},body:await file.arrayBuffer()});
     uploads[kind]=data;elements.status.textContent=`${data.filename} • ${fmtBytes(data.size)} • SHA-256 ${data.sha256.slice(0,12)}…`;
@@ -170,7 +196,6 @@ function collectPackages(){
     pkg.replace_payload_bin=$("replacePayload").checked;packages.push(pkg);
   }
   if($("useSigpatches").checked)packages.push(localPackage("sigpatches","Sigpatches"));
-  if($("useHomebrew").checked)packages.push(homebrewPackage());
   return packages;
 }
 async function askBackupChoice(packages,sd){
@@ -185,25 +210,31 @@ async function startInstall(){
   const choice=await askBackupChoice(packages,sd);if(choice==="cancel"||!choice)return;
   await submitJob("/api/install",{sd_root:sd,packages,create_backup:choice==="backup"},"update");
 }
+async function startHomebrewInstall(){
+  const sd=$("sdSelect").value;if(!sd){alert("Select an SD card first.");return}
+  let pkg;try{pkg=homebrewPackage()}catch(error){alert(error.message);return}
+  const choice=await askBackupChoice([pkg],sd);if(choice==="cancel"||!choice)return;
+  await submitJob("/api/install",{sd_root:sd,packages:[pkg],create_backup:choice==="backup"},"homebrew");
+}
 async function startMacosCleanup(){
   const sd=$("sdSelect").value;if(!sd){alert("Select an SD card first.");return}
   if(!confirm(`Check all files on:\n${sd}\n\nThis removes only Finder metadata files (.DS_Store and ._*). A restore backup is created only if files are found.`))return;
   await submitJob("/api/sd/macos-cleanup",{sd_root:sd},"macos_cleanup");
 }
 async function submitJob(url,body,purpose){
-  $("installBtn").disabled=true;$("macosCleanupBtn").disabled=true;$("logBox").textContent="Starting…";updateProgress(0);setState("Starting","running");$("backupText").textContent="";
-  try{const data=await api(url,jsonOptions(body));activeJob=data.job_id;jobPurpose=purpose;location.hash="updater";pollJob()}
-  catch(error){setState("Error","error");$("logBox").textContent+=`\nERROR: ${error.message}`;$("installBtn").disabled=false;$("macosCleanupBtn").disabled=false}
+  $("installBtn").disabled=true;$("installHomebrewBtn").disabled=true;$("macosCleanupBtn").disabled=true;$("logBox").textContent="Starting…";updateProgress(0);setState("Starting","running");$("backupText").textContent="";
+  try{const data=await api(url,jsonOptions(body));activeJob=data.job_id;jobPurpose=purpose;location.hash=purpose==="homebrew"?"homebrew":"updater";pollJob()}
+  catch(error){setState("Error","error");$("logBox").textContent+=`\nERROR: ${error.message}`;$("installBtn").disabled=false;$("installHomebrewBtn").disabled=false;$("macosCleanupBtn").disabled=false}
 }
 async function pollJob(){
   if(!activeJob)return;
   try{
     const job=await api(`/api/jobs/${activeJob}`);updateProgress(job.percent||0);$("logBox").textContent=(job.logs||[]).join("\n")||"Waiting…";$("logBox").scrollTop=$("logBox").scrollHeight;$("backupText").textContent=job.backup?`Backup: ${job.backup}`:"";
     if(job.state==="done"){
-      setState("Done","done");$("installBtn").disabled=false;$("macosCleanupBtn").disabled=false;activeJob=null;await loadBackups();
-      alert(jobPurpose==="restore"?"Backup restored. A safety backup was created before the restore.":jobPurpose==="macos_cleanup"?"macOS metadata check complete. Eject the SD card in Finder before removing it.":"Update complete. Eject the SD card in Finder before removing it.");return;
+      setState("Done","done");$("installBtn").disabled=false;$("installHomebrewBtn").disabled=false;$("macosCleanupBtn").disabled=false;activeJob=null;await loadBackups();
+      alert(jobPurpose==="restore"?"Backup restored. A safety backup was created before the restore.":jobPurpose==="macos_cleanup"?"macOS metadata check complete. Eject the SD card in Finder before removing it.":jobPurpose==="homebrew"?"Homebrew app installed. Eject the SD card in Finder before removing it.":"Update complete. Eject the SD card in Finder before removing it.");return;
     }
-    if(job.state==="error"){setState("Error","error");$("installBtn").disabled=false;$("macosCleanupBtn").disabled=false;activeJob=null;await loadBackups();alert(`The operation stopped:\n${job.error}`);return}
+    if(job.state==="error"){setState("Error","error");$("installBtn").disabled=false;$("installHomebrewBtn").disabled=false;$("macosCleanupBtn").disabled=false;activeJob=null;await loadBackups();alert(`The operation stopped:\n${job.error}`);return}
     setState(job.state==="queued"?"Queued":"Working…","running");setTimeout(pollJob,650);
   }catch(error){setState("Connection error","error");$("logBox").textContent+=`\nCould not read status: ${error.message}`;setTimeout(pollJob,1500)}
 }
@@ -239,7 +270,7 @@ async function backupAction(event){
 async function openBackups(){try{await api("/api/backups/open",{method:"POST"})}catch(error){alert(error.message)}}
 async function quitApp(){
   if(activeJob){alert("Wait for the current operation to finish before quitting.");return}if(!confirm("Quit Switch SD Updater?"))return;
-  try{await api("/api/shutdown",{method:"POST"});setState("Stopped","idle");$("healthDot").style.background="var(--muted)";$("healthText").textContent="server stopped";$("quitBtn").disabled=true;$("installBtn").disabled=true}catch(error){alert(`Could not quit the app: ${error.message}`)}
+  try{await api("/api/shutdown",{method:"POST"});setState("Stopped","idle");$("healthDot").style.background="var(--muted)";$("healthText").textContent="server stopped";$("quitBtn").disabled=true;$("installBtn").disabled=true;$("installHomebrewBtn").disabled=true}catch(error){alert(`Could not quit the app: ${error.message}`)}
 }
 
 // RCM Injector. The payload construction and USB sequence are adapted from
@@ -359,8 +390,10 @@ function initRcm(){
 }
 
 async function init(){
+  showCurrentPage();
+  window.addEventListener("hashchange",()=>{showCurrentPage();window.scrollTo({top:0,behavior:"auto"})});
   try{const health=await api("/api/health");$("healthDot").style.background="var(--accent)";$("healthText").textContent=`${health.standalone?"standalone app":"local server"} ${health.version}`}catch{$("healthDot").style.background="var(--danger)";$("healthText").textContent="server unavailable"}
-  $("refreshVolumes").onclick=loadVolumes;$("sdSelect").onchange=updateSdInfo;$("loadAtmos").onclick=()=>loadReleases("atmosphere");$("loadHekate").onclick=()=>loadReleases("hekate");$("loadHomebrew").onclick=()=>loadReleases("homebrew");$("installBtn").onclick=startInstall;$("macosCleanupBtn").onclick=startMacosCleanup;$("quitBtn").onclick=quitApp;
+  $("refreshVolumes").onclick=loadVolumes;$("sdSelect").onchange=updateSdInfo;$("loadAtmos").onclick=()=>loadReleases("atmosphere");$("loadHekate").onclick=()=>loadReleases("hekate");$("loadHomebrew").onclick=()=>loadReleases("homebrew");$("installBtn").onclick=startInstall;$("installHomebrewBtn").onclick=startHomebrewInstall;$("macosCleanupBtn").onclick=startMacosCleanup;$("quitBtn").onclick=quitApp;
   $("refreshBackups").onclick=loadBackups;$("openBackups").onclick=openBackups;$("backupList").onclick=backupAction;
   ["atmos","hekate","homebrew"].forEach(kind=>document.querySelectorAll(`input[name="${kind}Source"]`).forEach(input=>input.onchange=()=>updateSourcePanels(kind)));
   initDropZones();["atmos","hekate","homebrew"].forEach(updateSourcePanels);initRcm();

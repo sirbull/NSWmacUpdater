@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version 1.0" src="https://img.shields.io/badge/version-1.0-58f29b?style=flat-square">
+  <img alt="Version 1.0.0" src="https://img.shields.io/badge/version-1.0.0-58f29b?style=flat-square">
   <img alt="macOS 11+" src="https://img.shields.io/badge/macOS-11%2B-20c8ff?style=flat-square">
   <img alt="Apple Silicon" src="https://img.shields.io/badge/Apple%20Silicon-supported-ff7268?style=flat-square">
 </p>

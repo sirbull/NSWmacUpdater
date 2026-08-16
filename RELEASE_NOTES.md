@@ -1,10 +1,10 @@
-# Switch SD Updater 1.0
+# Switch SD Updater 1.0.0
 
 ## What users need
 
 - An Apple Silicon Mac (M1 or newer) running macOS 11 Big Sur or later.
 - A way to connect the Nintendo Switch SD card to the Mac, such as a built-in SD slot or USB card reader.
-- The `Switch-SD-Updater-v1.0-macOS-Apple-Silicon.zip` file from the **Assets** section of this release.
+- The `Switch-SD-Updater-v1.0.0-macOS-Apple-Silicon.zip` file from the **Assets** section of this release.
 
 That is all. The release is standalone and already includes its Python runtime. Users do **not** need to install Python, Homebrew, pip, developer tools, or Terminal utilities.
 
@@ -32,6 +32,7 @@ Useful official Apple links:
 - Backup listing, rename, restore, confirmed deletion, and Finder access.
 - Automatic safety backup before a restore.
 - Removal of macOS `.DS_Store` and AppleDouble `._*` metadata from folders touched by an update.
+- RCM Injector for official Hekate and fusee payloads, or a user-selected `.bin` payload. This requires Google Chrome or Microsoft Edge on macOS.
 
 ## Architecture note
 

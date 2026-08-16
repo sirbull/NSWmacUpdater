@@ -22,7 +22,7 @@ import webbrowser
 import zipfile
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
-APP_VERSION = "1.0"
+APP_VERSION = "1.0.0"
 HOST = "127.0.0.1"
 PORT = 8765
 IS_STANDALONE = bool(getattr(sys, "frozen", False))
