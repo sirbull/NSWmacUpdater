@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="nb">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Switch SD Updater</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="hero">
+      <div>
+        <div class="eyebrow">LOCALHOST • macOS</div>
+        <h1>Switch SD Updater</h1>
+        <p>Oppdater Atmosphère og Hekate uten Finder-metadata. Alt skjer lokalt på Mac-en din.</p>
+      </div>
+      <div class="statusPill"><span id="healthDot"></span><span id="healthText">kobler til…</span></div>
+    </header>
+
+    <section class="card">
+      <div class="sectionHead">
+        <div>
+          <span class="step">1</span>
+          <h2>Velg SD-kort</h2>
+        </div>
+        <button class="ghost" id="refreshVolumes">Oppdater liste</button>
+      </div>
+      <div class="grid2">
+        <label>
+          <span>Montert volum</span>
+          <select id="sdSelect"></select>
+        </label>
+        <div class="sdInfo" id="sdInfo">Ingen SD valgt.</div>
+      </div>
+      <p class="hint">Velg selve volumet under <b>/Volumes</b>, ikke en undermappe.</p>
+    </section>
+
+    <section class="card">
+      <div class="sectionHead">
+        <div><span class="step">2</span><h2>Velg hva som skal installeres</h2></div>
+      </div>
+
+      <div class="package">
+        <div class="packageTitle">
+          <label class="checkrow">
+            <input type="checkbox" id="useAtmos" checked>
+            <span><b>Atmosphère</b><small>GitHub Release</small></span>
+          </label>
+          <span class="badge">offisiell repo som standard</span>
+        </div>
+        <div class="repoRow">
+          <input id="atmosRepo" value="https://github.com/Atmosphere-NX/Atmosphere">
+          <button id="loadAtmos">Hent releases</button>
+        </div>
+        <div class="grid2">
+          <label><span>Release</span><select id="atmosRelease"></select></label>
+          <label><span>ZIP asset</span><select id="atmosAsset"></select></label>
+        </div>
+        <label class="inlineLabel"><span>fusee.bin</span>
+          <select id="fuseeTarget">
+            <option value="none">Ikke installer automatisk</option>
+            <option value="hekate">bootloader/payloads/fusee.bin</option>
+            <option value="root">fusee.bin på SD-roten</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="package">
+        <div class="packageTitle">
+          <label class="checkrow">
+            <input type="checkbox" id="useHekate" checked>
+            <span><b>Hekate</b><small>GitHub Release</small></span>
+          </label>
+          <span class="badge">offisiell repo som standard</span>
+        </div>
+        <div class="repoRow">
+          <input id="hekateRepo" value="https://github.com/CTCaer/hekate">
+          <button id="loadHekate">Hent releases</button>
+        </div>
+        <div class="grid2">
+          <label><span>Release</span><select id="hekateRelease"></select></label>
+          <label><span>ZIP asset</span><select id="hekateAsset"></select></label>
+        </div>
+        <label class="checkline">
+          <input type="checkbox" id="replacePayload">
+          <span>Erstatt <code>payload.bin</code> på SD-roten med valgt Hekate-payload</span>
+        </label>
+      </div>
+
+      <div class="package">
+        <div class="packageTitle">
+          <label class="checkrow">
+            <input type="checkbox" id="useLocal">
+            <span><b>Egen ZIP</b><small>lokal homebrew-/SD-pakke</small></span>
+          </label>
+          <span class="badge">valgfritt</span>
+        </div>
+        <div id="dropZone" class="dropZone">
+          <input id="zipInput" type="file" accept=".zip,application/zip" hidden>
+          <div class="dropIcon">ZIP</div>
+          <div><b>Dra ZIP hit</b> eller <button class="linkButton" id="browseZip" type="button">velg fil</button></div>
+          <small id="uploadStatus">Ingen fil valgt.</small>
+        </div>
+      </div>
+    </section>
+
+    <section class="card actionCard">
+      <div class="sectionHead">
+        <div><span class="step">3</span><h2>Installer</h2></div>
+      </div>
+      <div class="warning">
+        Programmet tar backup av filer som overskrives. Det sletter ikke gamle Atmosphère-/Hekate-filer automatisk.
+      </div>
+      <button class="primary" id="installBtn">Start oppdatering</button>
+    </section>
+
+    <section class="card progressCard">
+      <div class="sectionHead">
+        <div><span class="step">4</span><h2>Status</h2></div>
+        <span class="jobState idle" id="jobState">Klar</span>
+      </div>
+      <div class="progressTrack"><div id="progressBar"></div></div>
+      <div class="progressMeta"><span id="progressText">0 %</span><span id="backupText"></span></div>
+      <pre id="logBox">Venter på jobb …</pre>
+    </section>
+
+    <footer>
+      Lokal adresse: <code>127.0.0.1:8765</code> • Ingen data sendes til andre enn GitHub når du ber om releases/nedlasting.
+    </footer>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>
