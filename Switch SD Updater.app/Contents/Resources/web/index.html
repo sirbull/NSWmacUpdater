@@ -149,8 +149,10 @@
           <div id="homebrewLocalPanel" class="sourcePanel" hidden>
             <div class="dropZone" data-upload-kind="homebrew"><input id="homebrewFileInput" type="file" accept=".zip,.nro,application/zip" hidden><div class="dropIcon">APP</div><div><b>Drop a Homebrew ZIP or NRO here</b> or <button class="linkButton" data-browse="homebrew" type="button">choose a file</button></div><small id="homebrewUploadStatus">No file selected.</small></div>
           </div>
-          <label class="inlineLabel"><span>App folder for NRO files</span><input id="homebrewAppName" placeholder="Derived from the filename"></label>
-          <p class="hint">NRO files are installed to <code>switch/app-name/file.nro</code>. ZIP files keep their own folder structure.</p>
+          <div id="homebrewNroOptions" hidden>
+            <label class="inlineLabel"><span>App folder for NRO files</span><input id="homebrewAppName" placeholder="Derived from the filename"></label>
+            <p class="hint">The folder is created automatically. NRO files are installed to <code>switch/app-name/file.nro</code>.</p>
+          </div>
         </div>
       </section>
       <section class="card actionCard">

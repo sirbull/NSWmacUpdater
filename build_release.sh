@@ -2,7 +2,7 @@
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "$0")" && pwd)"
-VERSION="1.0.0"
+VERSION="1.0.1"
 ARCH="$(uname -m)"
 case "$ARCH" in
   arm64) PLATFORM_NAME="Apple-Silicon" ;;

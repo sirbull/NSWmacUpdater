@@ -167,6 +167,7 @@ async function uploadFile(kind,file){
     const data=await api(`/api/upload?name=${encodeURIComponent(file.name)}`,{method:"POST",headers:{"Content-Type":"application/octet-stream"},body:await file.arrayBuffer()});
     uploads[kind]=data;elements.status.textContent=`${data.filename} • ${fmtBytes(data.size)} • SHA-256 ${data.sha256.slice(0,12)}…`;
   }catch(error){uploads[kind]=null;elements.status.textContent=`Error: ${error.message}`;await showMessage(error.message,"Upload failed")}
+  if(kind==="homebrew")updateHomebrewNroOptions();
 }
 function initDropZones(){
   document.querySelectorAll(".dropZone[data-upload-kind]").forEach(zone=>{
@@ -182,10 +183,22 @@ function sourceFor(kind){return document.querySelector(`input[name="${kind}Sourc
 function updateSourcePanels(kind){
   const source=sourceFor(kind);const prefix=kind;
   ["Github","Direct","Local"].forEach(panel=>{const element=$(`${prefix}${panel}Panel`);if(element)element.hidden=source!==panel.toLowerCase()});
+  if(kind==="homebrew")updateHomebrewNroOptions();
 }
 function selectedRelease(data,selectId){return data?.releases[Number($(selectId).value||0)]||null}
 function selectedAsset(selectId){const option=$(selectId).selectedOptions[0];return option&&option.value?{url:option.value,name:option.dataset.name||option.textContent}:null}
 function findFusee(release){return release?.assets.find(asset=>asset.name.toLowerCase()==="fusee.bin")||null}
+function homebrewFilename(){
+  const source=sourceFor("homebrew");
+  if(source==="github")return selectedAsset("homebrewAsset")?.name||"";
+  if(source==="direct"){
+    try{return decodeURIComponent(new URL($("homebrewDirectUrl").value.trim()).pathname.split("/").pop()||"")}catch{return ""}
+  }
+  return uploads.homebrew?.filename||"";
+}
+function updateHomebrewNroOptions(){
+  $("homebrewNroOptions").hidden=!/\.nro$/i.test(homebrewFilename());
+}
 function localPackage(kind,label){
   const upload=uploads[kind];if(!upload)throw new Error(`Choose a local ${label} file first.`);
   return{kind,label:`${label} — ${upload.filename}`,upload_id:upload.upload_id,filename:upload.filename,file_type:upload.filename.toLowerCase().endsWith(".nro")?"nro":"zip"};
@@ -203,7 +216,7 @@ function homebrewPackage(){
     const pkg=localPackage("homebrew","Homebrew");filename=pkg.filename;uploadId=pkg.upload_id;
   }
   const fileType=filename.toLowerCase().endsWith(".nro")?"nro":"zip";
-  return{kind:"homebrew",label:`Homebrew — ${filename}`,filename,file_type:fileType,download_url:url||"",upload_id:uploadId||"",app_name:$("homebrewAppName").value.trim()};
+  return{kind:"homebrew",label:`Homebrew — ${filename}`,filename,file_type:fileType,download_url:url||"",upload_id:uploadId||"",app_name:fileType==="nro"?$("homebrewAppName").value.trim():""};
 }
 
 function collectPackages(){
@@ -424,6 +437,7 @@ async function init(){
   $("refreshVolumes").onclick=loadVolumes;$("sdSelect").onchange=updateSdInfo;$("loadAtmos").onclick=()=>loadReleases("atmosphere");$("loadHekate").onclick=()=>loadReleases("hekate");$("loadHomebrew").onclick=()=>loadReleases("homebrew");$("installBtn").onclick=startInstall;$("installHomebrewBtn").onclick=startHomebrewInstall;$("macosCleanupBtn").onclick=startMacosCleanup;$("quitBtn").onclick=quitApp;
   $("refreshBackups").onclick=loadBackups;$("openBackups").onclick=openBackups;$("backupList").onclick=backupAction;
   ["atmos","hekate","homebrew"].forEach(kind=>document.querySelectorAll(`input[name="${kind}Source"]`).forEach(input=>input.onchange=()=>updateSourcePanels(kind)));
+  $("homebrewAsset").onchange=updateHomebrewNroOptions;$("homebrewDirectUrl").oninput=updateHomebrewNroOptions;
   initDropZones();["atmos","hekate","homebrew"].forEach(updateSourcePanels);initRcm();
   await Promise.all([loadVolumes(),loadBackups(),loadReleases("atmosphere"),loadReleases("hekate")]);
 }
